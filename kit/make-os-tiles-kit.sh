@@ -22,18 +22,24 @@ KITSRC=$(cd "$(dirname "$0")" && pwd)
 [ -f "$BIN" ] || { echo "no $BIN"; exit 1; }
 [ -f "$TT" ] || { echo "no $TT (tools/tinytalk2.py fetch, then convert)"; exit 1; }
 head -c 4 "$TT" | grep -q TTK2 || { echo "$TT is not a TTK2 file"; exit 1; }
-for a in ios android sailfish chat linux; do
+for a in android sailfish chat linux; do
 	[ -f "$PKG/$a.zip" ] || { echo "no $PKG/$a.zip (./start package $a in NanoApps)"; exit 1; }
 done
+# ios.zip is optional and left out of the public download: the tiles do not
+# need the iOS app, and a person's own (nfzerox's, newer than this branch)
+# must stay as it is. With ios.zip the kit carries it for an iPod whose iOS
+# app still has the old Linux row of the first kits.
+APPS="android sailfish chat linux"; NAMES="Android Sailfish Chat Linux"
+[ -f "$PKG/ios.zip" ] && { APPS="ios $APPS"; NAMES="iOS $NAMES"; }
 [ ! -e "$OUT" ] || { echo "$OUT exists; pick a new folder"; exit 1; }
 mkdir -p "$OUT/iPod/iOS" "$OUT/iPod/Apps/Data/TinyTalk"
 cp "$BIN" "$OUT/iPod/iOS/linux.bin"
 cp "$TT" "$OUT/iPod/Apps/Data/TinyTalk/TINYTALK2.BIN"
 cp "$KITSRC/tinytalk2-README.txt" "$OUT/iPod/Apps/Data/TinyTalk/README.txt"
-for a in ios android sailfish chat linux; do
+for a in $APPS; do
 	unzip -q "$PKG/$a.zip" -d "$OUT/iPod/Apps"
 done
-for n in iOS Android Sailfish Chat Linux; do
+for n in $NAMES; do
 	[ -f "$OUT/iPod/Apps/$n.nanoapp/app.hbapp" ] || { echo "the packages have no $n.nanoapp/app.hbapp"; exit 1; }
 done
 cp "$KITSRC/copy-os-tiles.sh" "$OUT/"

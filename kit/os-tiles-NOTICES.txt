@@ -19,10 +19,13 @@ iPod/iOS/linux.bin, the Linux the tiles start, is built from:
   (huggingface.co/karpathy/tinyllamas): MIT (llama2.c-LICENSE.txt).
 - Tiny LLM from nano7kit, whose model maths follow Andrej Karpathy's
   llama2.c: MIT (OSoniPodNano-LICENSE.txt, llama2.c-LICENSE.txt).
+- iOSOniPodNano's boot stub and touch transport by nfzerox: MIT
+  (iOSOniPodNano-LICENSE.txt).
 - OSoniPodNano's own programs: MIT (OSoniPodNano-LICENSE.txt).
 
-iPod/Apps/*.nanoapp, the tiles, are NanoApps apps: MIT
-(NanoApps-LICENSE.txt, iOSOniPodNano-LICENSE.txt for the iOS tile).
+iPod/Apps/*.nanoapp, the tiles, are NanoApps apps built from NanoApps'
+iOS app (github.com/Shimku/NanoApps, branch claude/os-tiles): MIT
+(NanoApps-LICENSE.txt).
 
 iPod/Apps/Data/TinyTalk/TINYTALK2.BIN, Chat's model, is TinyTalk 2 by
 TheREZOR: CC BY-NC-SA 4.0 (README.txt next to it).

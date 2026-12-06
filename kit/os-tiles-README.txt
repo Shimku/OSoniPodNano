@@ -20,9 +20,8 @@ INSTALL (iPod in Disk Mode)
 
 --check only looks. The copy checks every file against SHA256SUMS.txt,
 saves each file it replaces in ~/nano7-tests/ipod-originals/os-tiles-13/
-and reads every copy back. If the iPod has iOSOniPodNano's iOS app, it is
-replaced with the same app minus an old Linux row. If it doesn't, no iOS
-app is added.
+and reads every copy back. Your iOS app, if you have one, is left as it
+is.
 
 To take it off again:
 
