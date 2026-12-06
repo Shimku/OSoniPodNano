@@ -2,7 +2,12 @@
 
 **Android, Sailfish OS, Linux and a chatbot on the iPod nano 7th generation.**
 
-![Android, Sailfish OS and Linux on an iPod nano 7G](docs/images/hero.png)
+<p>
+  <img src="docs/screens/android-2.3-home.png" width="200" alt="Android 2.3 home">
+  <img src="docs/screens/android-4.0-home.png" width="200" alt="Android 4.0 home">
+  <img src="docs/screens/sailfish-calculator.png" width="200" alt="Sailfish OS calculator">
+  <img src="docs/screens/sailfish-system-settings.png" width="200" alt="Sailfish OS system settings">
+</p>
 
 OSoniPodNano adds four tiles to the iPod's Home Screen. Each one boots its own system:
 
@@ -18,9 +23,20 @@ same way [iOSOniPodNano](https://github.com/nfzerox/iOSOniPodNano) starts iOS. B
 nfzerox. The kernel is mainline Linux 6.18 with drivers for the nano's screen, touch, buttons,
 sound, flash (read-only), USB and CPU clock.
 
-![Android 1.6 to 4.2 on an iPod nano 7G](docs/images/android.png)
+<p>
+  <img src="docs/screens/android-1.6-home.png" width="160" alt="Android 1.6 home">
+  <img src="docs/screens/android-2.2-home.png" width="160" alt="Android 2.2 home">
+  <img src="docs/screens/android-2.3-home.png" width="160" alt="Android 2.3 home">
+  <img src="docs/screens/android-4.0-home.png" width="160" alt="Android 4.0 home">
+  <img src="docs/screens/android-4.2-home.png" width="160" alt="Android 4.2 home">
+</p>
 
-![Android's own apps on an iPod nano 7G](docs/images/android-apps.png)
+<p>
+  <img src="docs/screens/android-2.3-calculator.png" width="200" alt="Android 2.3 calculator">
+  <img src="docs/screens/android-2.3-clock.png" width="200" alt="Android 2.3 clock">
+  <img src="docs/screens/android-4.0-settings.png" width="200" alt="Android 4.0 settings">
+  <img src="docs/screens/android-4.2-clock.png" width="200" alt="Android 4.2 clock">
+</p>
 
 ## How it runs
 
@@ -44,7 +60,10 @@ emulator, at the nano's 240 x 432 pixels.
 
 ## Your own apps
 
-![Your own Android apps on an iPod nano 7G](docs/images/apps.png)
+<p>
+  <img src="docs/screens/android-2.3-your-apps.png" width="200" alt="Android 2.3 app list with apps from the Android folder">
+  <img src="docs/screens/android-4.0-frozen-bubble.png" width="200" alt="Frozen Bubble on Android 4.0">
+</p>
 
 Copy any `.apk` into the iPod's `Android/apps` folder in Disk Mode. It shows up the next time
 Android starts, in every version it runs on. Old versions need old builds, and F-Droid's archive
@@ -52,9 +71,17 @@ keeps those. The kit comes with Frozen Bubble, Replica Island and OpenSudoku.
 
 ## Sailfish OS, Chat and Linux
 
-![Sailfish OS on an iPod nano 7G](docs/images/sailfish.png)
+<p>
+  <img src="docs/screens/sailfish-home.png" width="200" alt="Sailfish OS home">
+  <img src="docs/screens/sailfish-calculator.png" width="200" alt="Sailfish OS calculator">
+  <img src="docs/screens/sailfish-system-settings.png" width="200" alt="Sailfish OS system settings">
+  <img src="docs/screens/sailfish-app-card.png" width="200" alt="Sailfish OS app card">
+</p>
 
-![A chatbot and Linux on an iPod nano 7G](docs/images/chat-linux.png)
+<p>
+  <img src="docs/screens/chat.png" width="400" alt="Chat: TinyTalk 2 answering on the iPod">
+  <img src="docs/screens/linux.png" width="400" alt="The Linux tile: a BusyBox shell">
+</p>
 
 ## Before you start
 
