@@ -39,6 +39,13 @@ Kernel NEON trap emulation was not needed for this route (not measured).
 - Clients use `EGL_SOFTWARE=1` (mesa's wayland shm path): the fbdev compositor
   has no EGL_WL_bind_wayland_display.
 - Compressed swap: zstd, 80 MB (stage 1 sets it for Sailfish).
+- Theme pictures at 0.45 of their size (`mksfreal.py`): Silica scales its
+  sizes by `theme_pixel_ratio`, but its picture loader only has the phone's
+  z1.0 set, so icons drawn at their own size were twice too big and ran into
+  each other in Settings and Calculator.
+- Two Settings section headings (`nano-sections.json`): Connectivity and
+  Sync and backup come from packages this release doesn't have, and showed
+  as `!!connectivity` and `!!sync_and_backup`.
 
 ## Build
 `mksfreal.py CACHE OUT.sqfs` downloads the packages in `rpms.lock` from

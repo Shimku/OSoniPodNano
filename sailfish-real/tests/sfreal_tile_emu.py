@@ -255,6 +255,27 @@ try:
     st = m.group(1).strip() if m else None
     step("status_cleared", st == "", "status lines now: %r" % (st if st else "none"))
     mem(e, "home")
+    if "--frames" in sys.argv:
+        # --frames (with QSG_RENDER_TIMING=1 in Sailfish/sfreal.conf): the home
+        # screen's frame times while a person moves it: the app grid pulled up
+        # and pushed down again, twice, and a swipe each way across home. Qt
+        # prints a line per frame drawn ("Frame rendered with 'threaded'
+        # renderloop in N ms, sync, render, swap"); times are the emulator's
+        frame = re.compile(r"Frame rendered with '(\w+)' renderloop in (\d+)ms, (?:polish=\d+, )?sync=(\d+), render=(\d+), swap=(\d+)")
+        at = len(e.text()); t0 = e.t()
+        for _ in range(2):
+            e.pswipe(120, 425, 120, 150, n=12); time.sleep(8)
+            e.pswipe(120, 150, 120, 425, n=12); time.sleep(8)
+        e.pswipe(230, 250, 10, 250, n=12); time.sleep(8)
+        e.pswipe(10, 250, 230, 250, n=12); time.sleep(8)
+        e.shot("03b-after-frames")
+        fr = [tuple(int(x) for x in m.groups()[1:]) for m in frame.finditer(e.text()[at:])]
+        span = e.t() - t0
+        if fr:
+            tot = sorted(f[0] for f in fr); ren = sorted(f[2] for f in fr)
+            R["frames"] = {"n": len(fr), "seconds": span, "median_ms": tot[len(tot) // 2], "mean_ms": round(sum(tot) / len(tot), 1),
+                           "median_render_ms": ren[len(ren) // 2], "p90_ms": tot[int(len(tot) * 0.9)]}
+        step("frames", bool(fr), "%d frames in %.0f s: %s" % (len(fr), span, R.get("frames", "no frame lines (QSG_RENDER_TIMING=1 in sfreal.conf?)")))
     if APP:
         # Settings: started as Jolla's launcher starts it (our invoker). Until
         # 4 Dec it was tapped as the gear on the home screen; with Calculator,
@@ -273,6 +294,15 @@ try:
         step("settings_runs", running is not None,
              "jolla-settings running %s" % ("%.0f s after the tap" % (running - t_tap) if running else "never"))
         mem(e, "settings")
+        if "--system-settings" in sys.argv:
+            # --system-settings: Settings' "System settings" page (its section
+            # headings and icons), then scrolled down: screenshots only
+            e.ptap(60, 330); time.sleep(60)
+            e.shot("05b-system-settings-0")
+            e.pswipe(120, 380, 120, 120, n=12); time.sleep(30)
+            e.shot("05b-system-settings-1")
+            e.pswipe(120, 380, 120, 120, n=12); time.sleep(30)
+            e.shot("05b-system-settings-2")
         # the app's own messages (the invoker sends them to /tmp/APP.log)
         R["settings_log"] = [l.rstrip()[:200] for l in (e.run("tail -n 40 /tmp/jolla-settings.log", 60) or [])]
         for l in R["settings_log"][-12:]:

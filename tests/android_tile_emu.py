@@ -595,6 +595,35 @@ try:
             if REL < "2.3":	# the monkey that did not return (its cmdline stays app_process)
                 e.run("for p in /proc/[0-9]*; do case \"$(cat $p/cmdline 2>/dev/null)\" in app_process*) kill ${p#/proc/};; esac; done", 30)
         mem(e, "after the apps")
+    # --rotation PKG: an app that asks for landscape (Replica Island), then
+    # Home: the home screen must be upright again. The nano has no motion
+    # sensor; Android kept the last app's rotation for every screen after it
+    # (iPod, 4.0, kit-13, 6 Dec: home stayed sideways after Replica Island)
+    if "--rotation" in sys.argv:
+        pkg = opt("--rotation", "")
+        def rotation():
+            # the screen's configuration: 4.x "... nrml long port finger ...",
+            # 1.6-2.3 "{ scale=1.0 ... orien=1 ...}" (1 portrait, 2 landscape)
+            out = "\n".join(l for l in (e.run("dumpsys window", 120) or []) if "mCurConfiguration" in l)
+            if not out:   # 1.6's dumpsys has no such line: the window manager's last "Config changed" in the log
+                out = "\n".join(re.findall(r"WindowManager: Config changed: \{[^}\n]*", e.text()))
+            m = re.findall(r"\b(port|land)\b|orien=(\d)", out)
+            if not m:
+                return None
+            word, n = m[-1]
+            return 0 if word == "port" or n == "1" else 1 if word == "land" or n == "2" else None
+        e.run("monkey -p %s -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1%s" % (pkg, " &" if REL < "2.3" else ""), 120)
+        time.sleep(40)
+        e.shot("14-rotation-app")
+        r_app = rotation()
+        e.key("home")
+        time.sleep(20)
+        e.shot("14-rotation-home")
+        r_home = rotation()
+        if REL < "2.3":
+            e.run("for p in /proc/[0-9]*; do case \"$(cat $p/cmdline 2>/dev/null)\" in app_process*) kill ${p#/proc/};; esac; done", 30)
+        step("rotation", r_app in (1, 3) and r_home == 0,
+             "%s: rotation %s, then home: %s (0 is upright; shots/14-rotation-*.png)" % (pkg, r_app, r_home))
     # --keyboard: the Browser, a tap on its address bar: Android's keyboard
     # must come up (dumpsys input_method: mInputShown=true; shots/12-keyboard)
     if "--keyboard" in sys.argv:

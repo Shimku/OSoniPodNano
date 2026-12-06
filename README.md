@@ -20,6 +20,8 @@ sound, flash (read-only), USB and CPU clock.
 
 ![Android 1.6 to 4.2 on an iPod nano 7G](docs/images/android.png)
 
+![Android's own apps on an iPod nano 7G](docs/images/android-apps.png)
+
 ## How it runs
 
 Timed on my iPod nano 7G (62 MB of RAM, CPU at 684 MHz):
@@ -31,7 +33,7 @@ Timed on my iPod nano 7G (62 MB of RAM, CPU at 684 MHz):
 | Android 2.3 | about 1 min 45 s | snappy, games play fine |
 | Android 4.0 | 3 to 5 min | usable, lags at times |
 | Android 4.2 | not timed | slow for the first 10 minutes, then usable |
-| Sailfish OS | @SFHOME@ | @SAILFISH@ |
+| Sailfish OS | not timed | very slow, but Settings and Calculator open |
 | Chat | a few seconds | 2 to 3 tokens a second |
 
 Everything is drawn by the CPU. The nano has a GPU, but iOS drives it through Apple's closed
@@ -81,6 +83,8 @@ and follow `START-HERE.txt` inside. Each part has a copy script with `--check` a
 - The USB log (an empty `iOS/usblog` file) only works with Chat and Linux. Android froze with it
   on and I haven't found out why yet, so Android and Sailfish ignore it.
 - The screen stays on while Android or Sailfish runs.
+- Nothing is saved between starts. Android and Sailfish run in memory and never write to the
+  iPod, so apps and games start fresh each time.
 
 ## Pebble
 

@@ -60,9 +60,9 @@ The copy scripts have host tests that need no iPod:
 ## Kits
 
     sh kit/make-os-tiles-kit.sh build/os/linux-os.bin NANOAPPS_PACKAGES TINYTALK2.BIN OUT/os-tiles-13
-    sh kit/make-android-images-kit.sh IMAGES OUT/os-tiles-13 OUT/android-images-7 [IMAGES_4.6.1]
-    sh kit/make-sfos-real-extra.sh OUT/sfos-real-extra-10 BUILT IMAGE_SHA256 OUT/os-tiles-13
-    sh kit/make-release.sh OUT OSoniPodNano-1.0 os-tiles-13 android-images-7 sfos-real-extra-10
+    sh kit/make-android-images-kit.sh IMAGES OUT/os-tiles-13 OUT/android-images-8 [IMAGES_4.6.1]
+    sh kit/make-sfos-real-extra.sh OUT/sfos-real-extra-11 BUILT IMAGE_SHA256 OUT/os-tiles-13
+    sh kit/make-release.sh OUT OSoniPodNano-1.0 os-tiles-13 android-images-8 sfos-real-extra-11
 
 Each script prints its full usage when run without arguments.
 

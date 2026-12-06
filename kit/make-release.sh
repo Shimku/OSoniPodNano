@@ -4,7 +4,7 @@
 # make-android-images-kit.sh and make-sfos-real-extra.sh, complete (Chat's
 # model included), plus START-HERE.txt (kit/RELEASE-START-HERE.txt).
 #   sh kit/make-release.sh KITS_DIR NAME TILES ANDROID SFOS
-# e.g. sh kit/make-release.sh ~/kits OSoniPodNano-1.0 os-tiles-13 android-images-7 sfos-real-extra-10
+# e.g. sh kit/make-release.sh ~/kits OSoniPodNano-1.0 os-tiles-13 android-images-8 sfos-real-extra-11
 set -eu
 [ $# = 5 ] || { sed -n '3,7p' "$0"; exit 2; }
 K=$(cd "$1" && pwd); NAME=$2; TILES=$3; AND=$4; SFOS=$5

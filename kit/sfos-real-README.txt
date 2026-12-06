@@ -1,11 +1,13 @@
-OSoniPodNano: Sailfish OS (sfos-real-extra-10)
+OSoniPodNano: Sailfish OS (sfos-real-extra-11)
 ==============================================
 
 Builds Jolla's Sailfish OS 1.1.6.27 (2015) on your Mac and copies it to
 the iPod, where the Sailfish tile starts it: Jolla's home screen and apps
 such as Calculator, Clock, Notes and Settings. Copy os-tiles-13 first.
 
-It is slow and short of memory. @SFIPOD@
+It is slow and short of memory. On the iPod the home screen comes up and
+Calculator and Settings open, but every swipe takes a while to draw, so it
+can be hard to tell what a gesture did.
 
 Why 1.1.6.27: later releases were built for NEON, which the nano's CPU
 doesn't have, and stop at the first program. 1.1.6.27 and older were
@@ -21,10 +23,10 @@ only holds our scripts and small open parts, with their source in src/.
 
 1. TOOLS (once)
 
-    cd ~/nano7-tests/sfos-real-extra-10
+    cd ~/nano7-tests/sfos-real-extra-11
     sh mac/make-sfos-real-image.sh --tools         (ends with SFOS_REAL_TOOLS_OK)
 
-It uses the mksquashfs that android-images-7's --tools found or built, or
+It uses the mksquashfs that android-images-8's --tools found or built, or
 run sh mac/make-sfos-real-image.sh --build-tools, or with Homebrew,
 brew install squashfs.
 
@@ -55,8 +57,9 @@ it off again:
 USING IT
 
 Jolla's phones had no Home key: swipe in from the side edge to leave an
-app, and its card stays on the home screen. Hold Home for 2 seconds to go
-back to the iPod. Open one app at a time.
+app, and its card stays on the home screen. A glow along the top or bottom
+of a page means it has a menu there: pull the page down (or up) to open
+it. Hold Home for 2 seconds to go back to the iPod. Open one app at a time.
 
 
 KNOWN PROBLEMS

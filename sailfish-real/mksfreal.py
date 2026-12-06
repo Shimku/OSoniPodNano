@@ -13,7 +13,7 @@ owner and times and fed to mksquashfs -tar, so the same inputs give the same ima
 
 Needs: python3 (3.8+, with lzma), curl, mksquashfs 4.6 with lz4.
 """
-import hashlib, io, lzma, gzip, os, struct, subprocess, sys, tarfile
+import hashlib, io, lzma, gzip, os, struct, subprocess, sys, tarfile, time, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MTIME = 1420070400   # 2015-01-01, fixed
@@ -112,6 +112,149 @@ def patched(p, data):
         log("patched %s: %s" % (p, what))
     return data
 
+# Jolla's theme pictures are made for the Jolla phone's 540 x 960 screen:
+# Silica's picture loader (libmeegotouch's MLocalThemeDaemonClient) only
+# knows the z1.0 set. Silica shrinks its own sizes and spacing to the
+# nano's 240 x 432 (theme_pixel_ratio 0.45, set by the init), but a
+# picture shown at its own size stays phone-sized: in Settings and
+# Calculator the icons were about twice as tall as their rows and ran into
+# each other (iPod, kit-13, 6 Dec). So every PNG of the theme is made 0.45
+# times as wide and as tall here (area average, alpha premultiplied). The
+# smaller pictures also take less memory once loaded. They are stored
+# without compression (the image is lz4 packed anyway): stored deflate
+# blocks come out the same from every zlib, so the image stays reproducible.
+SCALE = 0.45
+SCALE_DIRS = ("usr/share/themes/jolla-ambient/",)
+
+
+def _weights(n, m):
+    """for each of m output pixels: (source pixel, share of it) over n source pixels"""
+    s = n / m
+    out = []
+    for i in range(m):
+        a, b = i * s, (i + 1) * s
+        taps, j = [], int(a)
+        while j < b and j < n:
+            lo, hi = max(a, j), min(b, j + 1)
+            if hi > lo:
+                taps.append((j, (hi - lo) / s))
+            j += 1
+        out.append(taps)
+    return out
+
+
+def png_scaled(data, f):
+    """the PNG made f times as wide and tall, or None if it is a kind this does not read"""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    o, idat, plte, trns, ihdr = 8, [], b"", None, None
+    while o + 8 <= len(data):
+        n, typ = struct.unpack(">I4s", data[o:o + 8])
+        body = data[o + 8:o + 8 + n]
+        o += 12 + n
+        if typ == b"IHDR":
+            ihdr = struct.unpack(">IIBBBBB", body)
+        elif typ == b"PLTE":
+            plte = body
+        elif typ == b"tRNS":
+            trns = body
+        elif typ == b"IDAT":
+            idat.append(body)
+        elif typ == b"IEND":
+            break
+    if not ihdr:
+        return None
+    w, h, bd, ct, _, _, il = ihdr
+    if bd != 8 or il or ct not in (0, 2, 3, 4, 6):
+        return None
+    nw, nh = max(1, round(w * f)), max(1, round(h * f))
+    if (nw, nh) == (w, h):
+        return None
+    ch = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[ct]
+    raw, stride = zlib.decompress(b"".join(idat)), w * ch
+    alpha = ct in (4, 6) or trns is not None
+    R, G, B, A = [], [], [], []
+    prev = bytearray(stride)
+    for y in range(h):
+        k = y * (stride + 1)
+        ft, ln = raw[k], bytearray(raw[k + 1:k + 1 + stride])
+        if ft == 1:
+            for i in range(ch, stride):
+                ln[i] = (ln[i] + ln[i - ch]) & 255
+        elif ft == 2:
+            ln = bytearray((a + b) & 255 for a, b in zip(ln, prev))
+        elif ft == 3:
+            for i in range(stride):
+                ln[i] = (ln[i] + (((ln[i - ch] if i >= ch else 0) + prev[i]) >> 1)) & 255
+        elif ft == 4:
+            for i in range(stride):
+                a = ln[i - ch] if i >= ch else 0
+                c = prev[i - ch] if i >= ch else 0
+                b = prev[i]
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                ln[i] = (ln[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        prev = ln
+        if ct == 6:
+            r, g, b_, a = ln[0::4], ln[1::4], ln[2::4], ln[3::4]
+        elif ct == 2:
+            r, g, b_ = ln[0::3], ln[1::3], ln[2::3]
+            if trns is not None and len(trns) >= 6:
+                t = (trns[1], trns[3], trns[5])
+                a = [0 if (x, y_, z) == t else 255 for x, y_, z in zip(r, g, b_)]
+            else:
+                a = [255] * w
+        elif ct == 4:
+            r = g = b_ = ln[0::2]; a = ln[1::2]
+        elif ct == 0:
+            r = g = b_ = ln
+            a = [0 if trns is not None and len(trns) >= 2 and v == trns[1] else 255 for v in ln]
+        else:
+            r = [plte[3 * v] if 3 * v < len(plte) else 0 for v in ln]
+            g = [plte[3 * v + 1] if 3 * v + 1 < len(plte) else 0 for v in ln]
+            b_ = [plte[3 * v + 2] if 3 * v + 2 < len(plte) else 0 for v in ln]
+            a = [trns[v] if trns is not None and v < len(trns) else 255 for v in ln]
+        a = list(a)
+        R.append([x * y_ for x, y_ in zip(r, a)]); G.append([x * y_ for x, y_ in zip(g, a)])
+        B.append([x * y_ for x, y_ in zip(b_, a)]); A.append(a)
+    wx, wy = _weights(w, nw), _weights(h, nh)
+    def across(rows):
+        return [[sum(row[j] * s for j, s in taps) for taps in wx] for row in rows]
+    def down(rows):
+        out = []
+        for taps in wy:
+            acc = [0.0] * nw
+            for j, s in taps:
+                acc = [p + q * s for p, q in zip(acc, rows[j])]
+            out.append(acc)
+        return out
+    R, G, B, A = (down(across(c)) for c in (R, G, B, A))
+    body, bpp = bytearray(), 4 if alpha else 3
+    for y in range(nh):
+        ln = bytearray()
+        for x in range(nw):
+            a = A[y][x]
+            if a < 0.5:
+                px = (0, 0, 0, 0)
+            else:
+                px = (min(255, round(R[y][x] / a)), min(255, round(G[y][x] / a)), min(255, round(B[y][x] / a)),
+                      min(255, round(a)))
+            ln.extend(px if alpha else px[:3])
+        # PNG filter 1 (each byte minus the one a pixel to the left): plain
+        # areas become runs of zeros, which lz4 packs well
+        body.append(1)
+        body.extend((ln[i] - (ln[i - bpp] if i >= bpp else 0)) & 255 for i in range(len(ln)))
+    z = bytearray(b"\x78\x01")
+    for i in range(0, len(body), 65535):
+        blk = body[i:i + 65535]
+        z += bytes([1 if i + 65535 >= len(body) else 0]) + struct.pack("<HH", len(blk), len(blk) ^ 0xffff) + blk
+    z += struct.pack(">I", zlib.adler32(bytes(body)))
+    def chunk(t, b):
+        return struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", nw, nh, 8, 6 if alpha else 2, 0, 0, 0))
+            + chunk(b"IDAT", bytes(z)) + chunk(b"IEND", b""))
+
+
 def place(name):
     """Where a file goes in the image, or None to leave it out (same rules as the emulator tests)."""
     n = name.lstrip("./")
@@ -180,6 +323,16 @@ def main():
             data = t.extractfile(m).read() if m.isfile() else b""
             m.name = p; m.uid = m.gid = 0; m.uname = m.gname = "root"; m.mtime = MTIME
             files[p] = (m, data)
+    # the theme's pictures at the nano's size (see SCALE)
+    t0, n, before, after = time.time(), 0, 0, 0
+    for p in sorted(files):
+        ti, data = files[p]
+        if p.startswith(SCALE_DIRS) and p.endswith(".png") and ti.type == tarfile.REGTYPE:
+            new = png_scaled(data, SCALE)
+            if new:
+                files[p] = (ti, new); n += 1; before += len(data); after += len(new)
+    log("%d theme pictures made %.2f times as large (%.1f MB to %.1f MB, %.0f s)"
+        % (n, SCALE, before / 1e6, after / 1e6, time.time() - t0))
     # users and groups the daemons need (no package scripts run)
     def append(p, lines):
         ti, data = files[p]; text = data.decode()

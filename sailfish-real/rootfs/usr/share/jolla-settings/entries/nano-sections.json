@@ -1,0 +1,19 @@
+{
+    "translation_catalog": "settings-system",
+    "entries": [
+        {
+            "path": "system_settings/connectivity",
+            "title": "Connectivity",
+            "translation_id": "settings_system-connectivity_category",
+            "type": "section",
+            "order": 300
+        },
+        {
+            "path": "system_settings/sync_and_backup",
+            "title": "Sync and backup",
+            "translation_id": "settings_system-sync_and_backup_category",
+            "type": "section",
+            "order": 350
+        }
+    ]
+}

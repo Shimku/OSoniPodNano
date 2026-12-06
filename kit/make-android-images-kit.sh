@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# Put the android-images-7 kit together: the Mac-side tools that make the
+# Put the android-images-8 kit together: the Mac-side tools that make the
 # Android images for the OS tiles kit's Android tile from Google's SDK
 # system images, and the copy step for the images only (iOS/linux.bin
 # stays the OS tiles kit's). No Google file and nothing made from one goes in it.

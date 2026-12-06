@@ -109,6 +109,58 @@ EXTRA_APKS = {
 }
 DEFAULT_APPS = {"FrozenBubble", "ReplicaIsland", "OpenSudoku"}
 
+# The home screen of each release (see nano-launcher.sql in main): the
+# launcher's database version (read from a database the launcher made itself,
+# NanoEmu, 6 Dec) and its items: (component, title, container, screen, cellX,
+# cellY, spanX, spanY, itemType). Container -100 is the home screen, -101
+# 4.x's dock (screen and cellX = place in the dock; the app list button is
+# place 2); itemType 0 an app, 1001 1.6's search bar. 2.2 and 2.3 have fixed
+# Phone and Browser buttons beside the app list button, not in the database.
+LAUNCHER_FAVORITES = ("CREATE TABLE favorites (_id INTEGER PRIMARY KEY,title TEXT,intent TEXT,container INTEGER,"
+                      "screen INTEGER,cellX INTEGER,cellY INTEGER,spanX INTEGER,spanY INTEGER,itemType INTEGER,"
+                      "appWidgetId INTEGER NOT NULL DEFAULT -1,isShortcut INTEGER,iconType INTEGER,iconPackage TEXT,"
+                      "iconResource TEXT,icon BLOB,uri TEXT,displayMode INTEGER)")
+LAUNCHER_GESTURES = ("CREATE TABLE gestures (_id INTEGER PRIMARY KEY,title TEXT,intent TEXT,itemType INTEGER,"
+                     "iconType INTEGER,iconPackage TEXT,iconResource TEXT,icon BLOB)")
+_A = {"calc": "com.android.calculator2/.Calculator", "alarm": "com.android.alarmclock/.AlarmClock",
+      "clock": "com.android.deskclock/.DeskClock", "music": "com.android.music/.MusicBrowserActivity",
+      "settings": "com.android.settings/.Settings", "dev": "com.android.development/.Development",
+      "spare": "com.android.spare_parts/.SpareParts", "gestures": "com.android.gesture.builder/.GestureBuilderActivity",
+      "browser": "com.android.browser/.BrowserActivity"}
+# run by init (service nanohomescreen) with the stage-1 init's busybox
+HOME_SCREEN_SH = r'''B=/nano/busybox
+D=/data/data/com.android.launcher
+i=0
+while [ ! -d $D ] && [ $i -lt 1800 ]; do $B usleep 100000; i=$((i + 1)); done
+if [ ! -d $D ]; then log -p e -t nano7 "home screen: no launcher folder after 3 minutes"; exit 0; fi
+if [ -e $D/databases/launcher.db ]; then log -p w -t nano7 "home screen: the launcher was first, its own layout stays"; exit 0; fi
+u=$($B stat -c %u $D); g=$($B stat -c %g $D)
+$B mkdir -p $D/databases && $B chown $u:$g $D/databases && $B chmod 771 $D/databases
+/system/xbin/sqlite3 $D/databases/nano-launcher.db < /system/etc/nano-launcher.sql
+$B chown $u:$g $D/databases/nano-launcher.db && $B chmod 660 $D/databases/nano-launcher.db
+if [ -e $D/databases/launcher.db ]; then $B rm -f $D/databases/nano-launcher.db; log -p w -t nano7 "home screen: the launcher was first, its own layout stays"
+else $B mv $D/databases/nano-launcher.db $D/databases/launcher.db && log -p i -t nano7 "home screen: the image's apps ($i tries)"; fi
+'''
+def _home(screen, rows):
+    return [(_A[k], t, -100, screen, x, y, 1, 1, 0) for y, row in rows for x, (k, t) in row]
+def _dock(slots):
+    return [(_A[k], t, -101, p, p, 0, 1, 1, 0) for p, (k, t) in slots]
+HOME_SCREEN = {
+    "1.6": (4, [(None, None, -100, 1, 0, 0, 4, 1, 1001)] + _home(1, [
+        (2, [(0, ("calc", "Calculator")), (1, ("alarm", "Alarm Clock")), (2, ("music", "Music")), (3, ("settings", "Settings"))]),
+        (3, [(0, ("dev", "Dev Tools")), (1, ("spare", "Spare Parts")), (2, ("browser", "Browser")), (3, ("gestures", "Gestures Builder"))])])),
+    "2.2": (8, _home(2, [
+        (2, [(0, ("calc", "Calculator")), (1, ("alarm", "Alarm Clock")), (2, ("music", "Music")), (3, ("settings", "Settings"))]),
+        (3, [(1, ("dev", "Dev Tools")), (2, ("spare", "Spare Parts"))])])),
+    "2.3": (8, _home(2, [
+        (2, [(0, ("calc", "Calculator")), (1, ("clock", "Clock")), (2, ("music", "Music")), (3, ("settings", "Settings"))]),
+        (3, [(1, ("dev", "Dev Tools")), (2, ("spare", "Spare Parts"))])])),
+    "4.0": (9, _dock([(0, ("calc", "Calculator")), (1, ("clock", "Clock")), (3, ("settings", "Settings")), (4, ("browser", "Browser"))])
+            + _home(2, [(3, [(1, ("music", "Music")), (2, ("dev", "Dev Tools"))])])),
+    "4.2": (12, _dock([(0, ("calc", "Calculator")), (1, ("clock", "Clock")), (3, ("settings", "Settings")), (4, ("browser", "Browser"))])
+            + _home(2, [(3, [(1, ("music", "Music")), (2, ("dev", "Dev Tools"))])])),
+}
+
 
 def fetch256(url, sha256, dl):
     os.makedirs(dl, exist_ok=True)
@@ -543,7 +595,7 @@ def main():
             os.rename(sw, os.path.join(egl, "libGLES_swagl.so"))
             notes.append("renamed /system/lib/egl/libGLES_android.so -> libGLES_swagl.so")
     here = os.path.dirname(os.path.abspath(__file__))
-    def dexpatch(base, cls_names, method, val):
+    def dexpatch(base, cls_names, method, val, shown=None):
         """make method (in the first of cls_names found) return val, in
         /system/framework/BASE.odex, or in the classes.dex of BASE.jar"""
         fw = os.path.join(sysdir, "framework")
@@ -567,8 +619,8 @@ def main():
                 for i, data in items:
                     z.writestr(i, open(tmp, "rb").read() if i.filename == "classes.dex" else data)
             os.unlink(tmp)
-        notes.append("%s: %s.%s() -> %s" % (base, done[0].strip("L;").replace("/", "."), method,
-                                             "does nothing" if val == "void" else "true" if val else "false"))
+        notes.append("%s: %s.%s() -> %s" % (base, done[0].strip("L;").replace("/", "."), method, shown or
+                                             ("does nothing" if val == "void" else "true" if val else "false")))
     # 4.x: no GLES 2.0 here, so hwui must report "not available": with no GLES
     # 2.0 on the nano (software EGL is GLES 1.x only), apps that ask for
     # hardware drawing die in HardwareRenderer; every process draws in software
@@ -619,6 +671,47 @@ def main():
                  "appNotRespondingLocked" if rel < "2" else "appNotResponding", "void")
     if "4" <= rel < "4.4":
         dexpatch("services", ["Lcom/android/server/am/ActivityManagerService;"], "logAppTooSlow", "void")
+    # No motion sensor: Android's orientation listener then has no answer,
+    # and the window manager keeps the rotation it last had for every screen
+    # that leaves the choice to the device (most do, the home screen too).
+    # After a landscape app (Replica Island) the home screen and every app
+    # after it stayed sideways (iPod, 4.0, kit-13, 6 Dec). The listener's
+    # answer is made "upright" (rotation 0, the panel's own portrait); apps
+    # that ask for landscape still get it. (Tile releases only, as above.)
+    if rel < "4.4":
+        dexpatch("framework", ["Landroid/view/WindowOrientationListener;"],
+                 "getProposedRotation" if rel >= "4" else "getCurrentRotation", 0, "0 (upright)")
+    # The home screen: Google's default layout points mostly at apps these
+    # images leave out (Phone, Contacts, Messaging), so the launcher showed
+    # Browser alone. /system/etc/nano-launcher.sql is a launcher database
+    # with the image's own apps on the home screen and in 4.x's dock. A
+    # service added to init.rc (nano-home-screen.sh) has Android's own
+    # sqlite3 make it as soon as the package manager has made the launcher's
+    # data folder, before the launcher makes its own (/data is new at every
+    # start); if the launcher is first, its own layout stays. Android's own
+    # sqlite3 writes a file its SQLite reads, and the image keeps only text
+    # (the same image from any Mac).
+    if rel in HOME_SCREEN:
+        open(os.path.join(sysdir, "etc", "nano-home-screen.sh"), "w").write(HOME_SCREEN_SH)
+        with open(os.path.join(root, "init.rc"), "a") as f:
+            f.write("\nservice nanohomescreen /nano/busybox sh /system/etc/nano-home-screen.sh\n"
+                    "    oneshot\n    disabled\n\non boot\n    start nanohomescreen\n")
+        notes.append("init.rc: service nanohomescreen (/system/etc/nano-home-screen.sh)")
+        version, items = HOME_SCREEN[rel]
+        sql = ["PRAGMA user_version=%d;" % version, "CREATE TABLE android_metadata (locale TEXT);",
+               "INSERT INTO android_metadata VALUES('en_US');", LAUNCHER_FAVORITES + ";"]
+        if rel == "1.6":
+            sql.append(LAUNCHER_GESTURES + ";")
+        for n, (comp, title, container, screen, x, y, sx, sy, kind) in enumerate(items, 1):
+            intent = ("#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;"
+                      "launchFlags=0x10200000;component=%s;end" % comp) if comp else None
+            sql.append("INSERT INTO favorites (_id,title,intent,container,screen,cellX,cellY,spanX,spanY,itemType,"
+                       "appWidgetId) VALUES (%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,-1);"
+                       % (n, "'%s'" % title if title else "NULL", "'%s'" % intent if intent else "NULL",
+                          container, screen, x, y, sx, sy, kind))
+        os.makedirs(os.path.join(sysdir, "etc"), exist_ok=True)
+        open(os.path.join(sysdir, "etc", "nano-launcher.sql"), "w").write("\n".join(sql) + "\n")
+        notes.append("added /system/etc/nano-launcher.sql (home screen: %s)" % ", ".join(i[1] for i in items if i[1]))
     for f, d in (("iPod_nano_buttons.kl", "usr/keylayout"), ("iPod_nano_touch_screen.idc", "usr/idc")):
         os.makedirs(os.path.join(sysdir, d), exist_ok=True)
         shutil.copy(os.path.join(here, "files", f), os.path.join(sysdir, d, f))
