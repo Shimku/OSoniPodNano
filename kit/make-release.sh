@@ -18,7 +18,9 @@ done
 [ ! -e "$K/$NAME.tar" ] || { echo "$K/$NAME.tar exists"; exit 1; }
 sed -e "s/@NAME@/$NAME/g" -e "s/@TILES@/$TILES/g" -e "s/@ANDROID@/$AND/g" -e "s/@SFOS@/$SFOS/g" \
 	-e "s/@FOLDERS@/$TILES $AND $SFOS/g" "$HERE/RELEASE-START-HERE.txt" > "$K/START-HERE.txt"
-if grep -n '@[A-Z]*@' "$K/START-HERE.txt"; then echo "a name left unfilled in START-HERE.txt"; exit 1; fi
+if grep -n '@[A-Z]*@' "$K/START-HERE.txt" "$K/$TILES/README.txt" "$K/$AND/README.txt" "$K/$SFOS/README.txt"; then
+	echo "a placeholder left unfilled (above)"; exit 1
+fi
 # (/home/nemo is Sailfish's own user inside its image, not a path on a Mac)
 if grep -rnE '/Users/|/workspace/|/home/' "$K/START-HERE.txt" "$K/$TILES" "$K/$AND" "$K/$SFOS" \
 	--include='*.txt' --include='*.sh' --include='*.py' | grep -v -e LICENSE -e '/home/nemo'; then

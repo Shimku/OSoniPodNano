@@ -1,4 +1,7 @@
-# The Sunday kit
+# The first test kit (retired)
+
+*Retired: the kit from the first iPod tests, for the older full bundle. The current kits are
+os-tiles, android-images and sfos-real-extra (`make-release.sh` puts them together).*
 
 One folder with everything for the first iPod tests, laid out the way the
 files go on the iPod, and one script that copies them (plain file copies,

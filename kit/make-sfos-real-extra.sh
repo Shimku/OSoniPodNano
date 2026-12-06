@@ -7,6 +7,7 @@
 # BUILT_DIR has usr/lib/nano-touchfix.so (touchfix.c built for VFPv3-D16) and
 # usr/lib/libz.so.1.2.8, usr/lib/libpng15.so.15.21.0 (BUILD-open-libs.txt).
 set -eu
+[ $# -ge 4 ] || { sed -n '3,6p' "$0"; exit 2; }
 OUT=$1; BUILT=$2; IMG=$3; TILES=$4; IMG2=${5:-}
 HERE=$(cd "$(dirname "$0")" && pwd); SR="$HERE/../sailfish-real"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

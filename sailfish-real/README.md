@@ -1,8 +1,8 @@
 # Sailfish OS 1.1.6.27 (Jolla's own userland) on the iPod nano 7G
 
-Phase 2 of the Sailfish tile: instead of the open Nemo stack (`../sailfish/`),
-run Jolla's real Sailfish OS programs: lipstick with lipstick-jolla-home,
-Silica, Jolla Settings. Tested in NanoEmu only (all numbers measured there).
+Jolla's own Sailfish OS programs on the nano: lipstick with the Jolla home,
+Silica and Jolla Settings. (`../sailfish/` is an earlier try with the open
+Nemo stack.) It runs on the iPod; the numbers here were measured in NanoEmu.
 
 ## Why this release (measured)
 The nano's CPU has VFPv3-D16 and no NEON. Scan of Jolla's armv7hl RPMs
@@ -38,7 +38,7 @@ Kernel NEON trap emulation was not needed for this route (not measured).
   needs applauncherd; apps started directly from lipstick ended at once.
 - Clients use `EGL_SOFTWARE=1` (mesa's wayland shm path): the fbdev compositor
   has no EGL_WL_bind_wayland_display.
-- 56 MB zram (lz4).
+- Compressed swap: zstd, 80 MB (stage 1 sets it for Sailfish).
 
 ## Build
 `mksfreal.py CACHE OUT.sqfs` downloads the packages in `rpms.lock` from
@@ -48,4 +48,4 @@ rebuilt libraries). Jolla's packages are never committed or put in a kit.
 Same inputs give the same image (SHA-256 measured twice).
 
 ## Results
-See `../kit/sfos-real-README.txt` and SAILFISH_PROGRESS.md (runs k4, k5).
+See `../kit/sfos-real-README.txt`.

@@ -1,5 +1,8 @@
 # Sailfish OS's open parts on the nano's Linux (Nemo, NanoEmu results)
 
+*An earlier try with Sailfish's open parts. The Sailfish tile now runs Jolla's own Sailfish OS:
+see `../sailfish-real/`.*
+
 A read-only squashfs with lipstick (Sailfish OS's compositor library, in
 Nemo Mobile's Qt 5.15 version), Sailfish OS's open libraries, Debian
 trixie's armhf Qt 5.15 and a small home screen for the nano's 240x432

@@ -1,13 +1,17 @@
-# Android on the nano's Linux (NanoEmu results)
+# Android on the nano's Linux: how far each release gets
 
 Google's Android SDK emulator system images (downloaded and checked at
 build time by `mkandroid.py`, never in git), trimmed and packed into a
 read-only squashfs, started from Linux 6.18 by `rootfs/init`. Writes go
 to RAM only. The kernel adds binder protocol 7, ashmem/logger/alarm shims,
 the ARMv5 TLS word, an RGB565 RAM framebuffer, zram and (for 7.0)
-SELinux. Every result below comes from NanoEmu (`tests/android_emu.py`,
-`-cpu cortex-a7,neon=off,vfp-d32=off`, 64 MB). Times are NanoEmu wall
-time on the build box, not iPod times. Nothing ran on an iPod.
+SELinux.
+
+1.6, 2.2, 2.3, 4.0 and 4.2 now run on the iPod (times in the main
+README). The notes below are from first getting each release to start in
+NanoEmu in November 2026 (`tests/android_emu.py`,
+`-cpu cortex-a7,neon=off,vfp-d32=off`, 64 MB), including why 5.0 and 7.0
+don't: times are NanoEmu's, not the iPod's.
 
 Levels: "off" = Bluetooth off (57.5 MB for Linux), "bt" = Bluetooth on
 (53.5 MB). Home = ActivityManager logged the launcher as displayed.
