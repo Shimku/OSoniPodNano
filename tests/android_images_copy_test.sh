@@ -33,7 +33,7 @@ run_with() {
 	before=$(snapshot "$V")
 	export IPOD_TEST_DIR=1 IPOD_ORIGINALS="$W/orig" NABASE_BACKUPS="$W/backups" IPOD_VOLUME="$V"
 	S="$K/copy-android-images.sh"
-	out=$($sh_name "$S" 2>&1); echo "$out" | grep -q "no nano7kit backups"; ok $? "$sh_name: refuses without a backup"
+	out=$(HOME="$W" $sh_name "$S" 2>&1); echo "$out" | grep -q "No nano7kit backup found: going on"; ok $? "$sh_name: no nano7kit: says so and goes on (to the next check)"
 	mkdir -p "$W/backups/b1"
 	printf '{\n  "made": "x",\n  "volume": "%s",\n  "base": "nanoapps"\n}\n' "$V" > "$W/backups/b1/backup.json"
 	out=$($sh_name "$S" 2>&1); echo "$out" | grep -q "no images built yet"; ok $? "$sh_name: refuses with no images built"

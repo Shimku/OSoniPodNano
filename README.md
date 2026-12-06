@@ -2,9 +2,7 @@
 
 Android, Sailfish OS, Linux and a chatbot on the iPod nano 7th generation.
 
-![Android 1.6, 2.3 and 4.0 on the iPod nano 7G](docs/images/android.png)
-
-*Android 1.6, 2.3 and 4.0 at the iPod's own 240 x 432 pixels, in NanoEmu.*
+![Android, Sailfish OS and Linux on an iPod nano 7G](docs/images/hero.png)
 
 Four tiles on the iPod's Home screen, each starting its own OS:
 
@@ -15,11 +13,16 @@ Four tiles on the iPod's Home screen, each starting its own OS:
 
 Hold Home for 2 seconds to get back to the iPod.
 
+Screenshots are from [NanoEmu](https://github.com/tenspav/NanoEmu), the iPod nano 7G emulator,
+at the iPod's own 240 x 432 pixels.
+
 OSoniPodNano wouldn't be possible without [NanoApps](https://github.com/nfzerox/NanoApps)
 and [iOSOniPodNano](https://github.com/nfzerox/iOSOniPodNano) by nfzerox: the tiles are
 NanoApps apps, and they start Linux the way iOSOniPodNano starts iOS. Underneath is a
 mainline Linux 6.18 kernel with drivers for this iPod (`kernel/arch/arm/mach-nano7`): screen,
 touch, buttons, sound, flash (read-only), USB and CPU clock.
+
+![Android 1.6 to 4.2 on an iPod nano 7G](docs/images/android.png)
 
 ## On a real iPod
 
@@ -39,10 +42,16 @@ Everything is drawn in software. The iPod has a GPU (PowerVR MBX Lite) and iOS u
 through Apple's own closed GL library, which can't run under Linux. A Linux driver for it
 would be a project of its own.
 
+![Your own Android apps on an iPod nano 7G](docs/images/apps.png)
+
 **Your own Android apps:** drop any `.apk` into the iPod's `Android/apps` folder in Disk
 Mode. It shows up from the next start, in every Android version it runs on. Old Android
 needs old builds of apps (F-Droid's archive keeps them). The kit adds Frozen Bubble,
 Replica Island and OpenSudoku.
+
+![Sailfish OS on an iPod nano 7G](docs/images/sailfish.png)
+
+![A chatbot and Linux on an iPod nano 7G](docs/images/chat-linux.png)
 
 ## Before you start
 

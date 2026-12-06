@@ -100,6 +100,23 @@ run_with() { # SHELL...
 	[ "$(snapshot "$W/ipod")" = "$before" ]; ok $? "$sh_name: nothing changed after the refusal"
 	touch "$W/backups/20261201-1200/backup.json"
 
+	# no nano7kit at all (NanoApps installed its own way): goes on, and undo
+	# still puts back exactly what was there
+	out=$(HOME="$W" NABASE_BACKUPS="$W/no-nano7kit" $sh_name "$K" 2>&1); r=$?
+	echo "$out" | grep -q "No nano7kit backup found: going on" && echo "$out" | grep -q OSTILES13_COPY_OK; ok $(( r + $? )) "$sh_name: no nano7kit: says so and copies"
+	out=$(HOME="$W" NABASE_BACKUPS="$W/no-nano7kit" $sh_name "$K" --undo 2>&1); r=$?
+	[ "$(snapshot "$W/ipod")" = "$before" ]; ok $(( r + $? )) "$sh_name: no nano7kit: undo puts back what was there"
+
+	# an iPod with NanoApps only (no iOS port, no iOS folder, no iOS app) and
+	# no nano7kit: the four tiles and linux.bin go on, no iOS tile is added
+	N="$W/nanoapps-only"; mkdir -p "$N/Apps" "$N/NanoApps"; printf 'app\n' > "$N/Apps/keep-me.txt"
+	nbefore=$(snapshot "$N")
+	out=$(HOME="$W" NABASE_BACKUPS="$W/no-nano7kit" IPOD_VOLUME="$N" IPOD_ORIGINALS="$W/orig-n" $sh_name "$K" 2>&1); r=$?
+	echo "$out" | grep -q OSTILES13_COPY_OK && [ -f "$N/iOS/linux.bin" ] && [ -f "$N/Apps/Android.nanoapp/app.hbapp" ] && [ ! -e "$N/Apps/iOS.nanoapp" ]
+	ok $(( r + $? )) "$sh_name: NanoApps-only iPod: tiles and linux.bin copied, no iOS app added"
+	out=$(HOME="$W" NABASE_BACKUPS="$W/no-nano7kit" IPOD_VOLUME="$N" IPOD_ORIGINALS="$W/orig-n" $sh_name "$K" --undo 2>&1); r=$?
+	[ "$(snapshot "$N")" = "$nbefore" ]; ok $(( r + $? )) "$sh_name: NanoApps-only iPod: undo puts back what was there"
+
 	# a damaged kit file: refused before anything is saved or copied
 	printf 'x' >> "$W/kit/iPod/Apps/Chat.nanoapp/app.hbapp"
 	out=$($sh_name "$K" 2>&1); r=$?

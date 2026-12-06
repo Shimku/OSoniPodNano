@@ -93,7 +93,7 @@ class Emu:
         self.p = subprocess.Popen(
             [Q, "-M", m, "-cpu", CPU, "-device", "loader,file=%s,addr=0x0a000000,force-raw=on" % bundle,
              "-device", "loader,file=%s/map.bin,addr=0x0be80000,force-raw=on" % d,
-             "-display", "none", "-qmp", "unix:%s,server,nowait" % self.qmp],
+             "-display", "none", "-qmp", "unix:%s,server,nowait" % self.qmp] + os.environ.get("QEMU_EXTRA", "").split(),
             cwd=W, stdout=open(self.log, "w"), stderr=subprocess.STDOUT)
         for _ in range(100):
             try:

@@ -1,0 +1,35 @@
+@NAME@
+==================
+
+Android 1.6 to 4.2, Sailfish OS, a chatbot and Linux for the iPod nano 7G.
+https://github.com/Shimku/OSoniPodNano
+
+You need an iPod nano 7G with NanoApps (by NanoApps' own steps or with
+nano7kit) and a Mac. Use at your own risk: read the README on GitHub
+first. Nothing here writes firmware; the copy scripts only copy files to
+the iPod in Disk Mode, save every file they replace, and have --undo.
+
+1. Unpack and check (iPod not needed):
+
+     mkdir -p ~/nano7-tests && cd ~/nano7-tests
+     tar -xf ~/Downloads/@NAME@.tar
+     for k in @FOLDERS@; do (cd $k && shasum -a 256 -c SHA256SUMS.txt | grep -v ': OK$'); done; echo UNPACK_DONE
+
+   Nothing may print before UNPACK_DONE.
+
+2. Make the Android and Sailfish images on the Mac, from Google's and
+   Jolla's own downloads (checked against known SHA-256 sums):
+     @ANDROID@/README.txt, step 1
+     @SFOS@/README.txt, steps 0 and 1
+
+3. Copy to the iPod (Disk Mode), in this order, each with --check first:
+     @TILES@/README.txt, "Install" (the tiles, linux.bin, Chat's model)
+     @ANDROID@/README.txt, step 2
+     @SFOS@/README.txt, step 2
+   With nano7kit, back up first (./start nabase backup). Without it, the
+   copy scripts go on: every file they replace is saved first.
+
+4. Eject the iPod. Its Home screen has Android, Sailfish, Chat and Linux
+   tiles. Hold Home for 2 seconds to get back to the iPod.
+
+To take it all off: each folder's copy script with --undo, newest first.

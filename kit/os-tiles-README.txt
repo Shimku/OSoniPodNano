@@ -379,9 +379,10 @@ What it does
   memory, swap, flash read, the last log line).
 
 Install (personal Mac, iPod in Disk Mode)
-  source ~/nano7/env.sh
-  cd ~/nano7/nano7kit-nabase
-  ./start nabase backup                        (must end with NABASE_BACKUP_OK)
+  With nano7kit, back up first (without it, skip these two lines: every
+  file the copy replaces is saved anyway, and --undo puts it back):
+    cd ~/nano7/nano7kit-nabase
+    ./start nabase backup                      (must end with NABASE_BACKUP_OK)
   sh ~/nano7-tests/os-tiles-13/copy-os-tiles.sh --check
   sh ~/nano7-tests/os-tiles-13/copy-os-tiles.sh  (last line OSTILES13_COPY_OK)
   diskutil eject /Volumes/IPOD

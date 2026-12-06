@@ -106,7 +106,7 @@ It ends with ANDROID_IMAGES_OK and says for each image whether it is the
 same file as the one tested in the emulator.
 
 STEP 2: COPY (iPod in Disk Mode, after a fresh backup; os-tiles-13 first)
-    cd ~/nano7/nano7kit-nabase && ./start nabase backup     (ends NABASE_BACKUP_OK)
+    cd ~/nano7/nano7kit-nabase && ./start nabase backup     (with nano7kit only; ends NABASE_BACKUP_OK)
     cd ~/nano7-tests/android-images-7
     sh copy-android-images.sh --check
     sh copy-android-images.sh                      (ends ANDROID_IMAGES_COPY_OK)

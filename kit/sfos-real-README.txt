@@ -220,7 +220,7 @@ It ends with SFOS_REAL_IMAGE_OK.
 
 STEP 2: COPY (iPod in Disk Mode, after a fresh backup)
 os-tiles-13 must already be on the iPod (its copy-os-tiles.sh). Then:
-    cd ~/nano7/nano7kit-nabase && ./start nabase backup     (ends NABASE_BACKUP_OK)
+    cd ~/nano7/nano7kit-nabase && ./start nabase backup     (with nano7kit only; ends NABASE_BACKUP_OK)
     cd ~/nano7-tests/sfos-real-extra-10
     sh copy-sfos-real.sh --check
     sh copy-sfos-real.sh

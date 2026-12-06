@@ -11,10 +11,11 @@
 #   sh copy-os-tiles.sh --check   only look: what is on the iPod now
 #   sh copy-os-tiles.sh --undo    put back exactly what was there before
 #
-# Run it from your nano7kit folder (cd ~/nano7/nano7kit-nabase) right after
-# ./start nabase backup. Before it changes anything it checks:
-# - a nano7kit backup finished in the last 2 hours, and the iPod is mounted
-#   where that backup found it;
+# With nano7kit, run ./start nabase backup first. Before it changes anything
+# it checks:
+# - with nano7kit: a nano7kit backup finished in the last 2 hours, and the
+#   iPod is mounted where that backup found it (without nano7kit it goes on:
+#   NanoApps alone is enough, and every file it replaces is saved anyway);
 # - every file to copy matches its check number (SHA256SUMS.txt here);
 # - there is room on the iPod.
 # Every file it replaces is first saved to
@@ -90,22 +91,46 @@ for d in "${NABASE_BACKUPS:-}" "$PWD/build/nanoapps-base-backups" \
 	"$HOME/nano7/nano7kit-nabase/build/nanoapps-base-backups"; do
 	if [ -n "$d" ] && [ -d "$d" ]; then BDIR=$d; break; fi
 done
-[ -n "$BDIR" ] || die "no nano7kit backups found. Run the backup first (cd ~/nano7/nano7kit-nabase, ./start nabase backup)."
-LAST=$(find "$BDIR" -mindepth 2 -maxdepth 2 -name backup.json -mmin -$MAX_AGE_MIN 2>/dev/null | sort | tail -n 1)
-if [ "$MODE" != check ] && [ -z "$LAST" ]; then
-	die "no backup from the last 2 hours in $BDIR. Run ./start nabase backup first and check it ends with NABASE_BACKUP_OK."
+LAST=
+if [ -z "$BDIR" ]; then
+	# no nano7kit (NanoApps installed its own way): fine. The files this
+	# replaces are still saved first and --undo puts them back.
+	echo "No nano7kit backup found: going on without one. Every file this replaces"
+	echo "is saved first, and --undo puts it back."
+else
+	LAST=$(find "$BDIR" -mindepth 2 -maxdepth 2 -name backup.json -mmin -$MAX_AGE_MIN 2>/dev/null | sort | tail -n 1)
+	if [ "$MODE" != check ] && [ -z "$LAST" ]; then
+		die "no backup from the last 2 hours in $BDIR. Run ./start nabase backup first and check it ends with NABASE_BACKUP_OK."
+	fi
+	[ -n "$LAST" ] || LAST=$(find "$BDIR" -mindepth 2 -maxdepth 2 -name backup.json 2>/dev/null | sort | tail -n 1)
 fi
-[ -n "$LAST" ] || LAST=$(find "$BDIR" -mindepth 2 -maxdepth 2 -name backup.json 2>/dev/null | sort | tail -n 1)
 BVOL=
 [ -n "$LAST" ] && BVOL=$(sed -n 's/^ *"volume": *"\([^"]*\)".*$/\1/p' "$LAST" | head -n 1)
 VOL=${IPOD_VOLUME:-${BVOL:-/Volumes/IPOD}}
 [ -z "$BVOL" ] || [ "$VOL" = "$BVOL" ] || die "the iPod is at $VOL but the backup was made from $BVOL"
-[ -d "$VOL/iOS" ] && [ -d "$VOL/Apps" ] || die "no iPod at $VOL (no iOS and Apps folders). Put it in Disk Mode and wait for Finder to show it."
+# without a nano7kit backup to say where the iPod is: /Volumes/IPOD, or the
+# one disk that looks like an iPod with NanoApps (an Apps folder, and a
+# NanoApps or iOS folder); IPOD_VOLUME=/Volumes/NAME picks one by hand
+if [ -z "${IPOD_VOLUME:-}" ] && [ -z "$BVOL" ] && [ ! -d "$VOL/Apps" ]; then
+	found=; n=0
+	for v in /Volumes/*; do
+		[ -d "$v/Apps" ] && { [ -d "$v/NanoApps" ] || [ -d "$v/iOS" ]; } && { found=$v; n=$((n + 1)); }
+	done
+	[ $n -gt 1 ] && die "more than one iPod-like disk; say which: IPOD_VOLUME=/Volumes/NAME sh $0"
+	[ -n "$found" ] && VOL=$found
+fi
+[ -d "$VOL/Apps" ] || die "no iPod with NanoApps at $VOL (no Apps folder). Put it in Disk Mode and wait for Finder to show it."
 if [ "${IPOD_TEST_DIR:-0}" != 1 ]; then
 	mp=$(df -P "$VOL" | awk 'NR == 2 { for (i = 1; i <= 5; i++) $i = ""; sub(/^ +/, ""); print }')
 	[ "$mp" = "$VOL" ] || die "$VOL is not a mounted disk"
 fi
 echo "iPod:    $VOL"
+# the iOS app (iOSOniPodNano's, without its old Linux row) only replaces one
+# that is there: an iPod with NanoApps but no iOS port gets no iOS tile
+if [ ! -d "$VOL/Apps/iOS.nanoapp" ]; then
+	LIST=$(echo "$LIST" | grep -v ' Apps/iOS\.nanoapp/')
+	echo "iOS app: not on this iPod, so not added (the four OS tiles do not need it)"
+fi
 [ -n "$LAST" ] && echo "Backup:  $(dirname "$LAST")"
 
 # ---- check ----------------------------------------------------------------

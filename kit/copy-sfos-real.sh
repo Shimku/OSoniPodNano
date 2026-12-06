@@ -12,8 +12,9 @@
 # copy-os-tiles.sh):
 # its Sailfish tile and linux.bin start Sailfish/sailfish.sqfs.
 # Before it changes anything it checks:
-# - a nano7kit backup (./start nabase backup) finished in the last 2 hours,
-#   and the iPod is mounted where that backup found it;
+# - with nano7kit: a nano7kit backup (./start nabase backup) finished in the
+#   last 2 hours, and the iPod is mounted where that backup found it
+#   (without nano7kit it goes on; every file it replaces is saved anyway);
 # - the iPod's iOS/linux.bin is that kit's (its check number in
 #   tiles-SHA256SUMS.txt);
 # - the image matches images/BUILT-SHA256SUMS.txt (written when it was made);
@@ -76,20 +77,38 @@ for d in "${NABASE_BACKUPS:-}" "$PWD/build/nanoapps-base-backups" \
 	"$HOME/nano7/nano7kit-nabase/build/nanoapps-base-backups" "$HOME/nano7/nano7kit/build/nanoapps-base-backups"; do
 	if [ -n "$d" ] && [ -d "$d" ]; then BDIR=$d; break; fi
 done
-[ -n "$BDIR" ] || die "no nano7kit backups found. Run the backup gate first (cd to your nano7kit folder, ./start nabase backup)."
-LAST=$(find "$BDIR" -mindepth 2 -maxdepth 2 -name backup.json -mmin -$MAX_AGE_MIN 2>/dev/null | sort | tail -n 1)
-[ -n "$LAST" ] || die "no backup from the last 2 hours in $BDIR. Run ./start nabase backup first and check it ends with NABASE_BACKUP_OK."
-BVOL=$(sed -n 's/^  "volume": "\(.*\)",$/\1/p' "$LAST" | head -n 1)
-VOL=${IPOD_VOLUME:-$BVOL}
-[ -n "$VOL" ] || die "could not read the iPod's place from $LAST"
-[ "$VOL" = "$BVOL" ] || die "the iPod is at $VOL but the backup was made from $BVOL"
-[ -d "$VOL/iOS" ] && [ -d "$VOL/Apps" ] || die "no iPod at $VOL (no iOS and Apps folders). Put it in Disk Mode and wait for Finder to show it."
+LAST=
+if [ -z "$BDIR" ]; then
+	# no nano7kit (NanoApps installed its own way): fine. The files this
+	# replaces are still saved first and --undo puts them back.
+	echo "No nano7kit backup found: going on without one. Every file this replaces"
+	echo "is saved first, and --undo puts it back."
+else
+	LAST=$(find "$BDIR" -mindepth 2 -maxdepth 2 -name backup.json -mmin -$MAX_AGE_MIN 2>/dev/null | sort | tail -n 1)
+	[ -n "$LAST" ] || die "no backup from the last 2 hours in $BDIR. Run ./start nabase backup first and check it ends with NABASE_BACKUP_OK."
+fi
+BVOL=
+[ -n "$LAST" ] && BVOL=$(sed -n 's/^  "volume": "\(.*\)",$/\1/p' "$LAST" | head -n 1)
+VOL=${IPOD_VOLUME:-${BVOL:-/Volumes/IPOD}}
+[ -z "$BVOL" ] || [ "$VOL" = "$BVOL" ] || die "the iPod is at $VOL but the backup was made from $BVOL"
+# without a nano7kit backup to say where the iPod is: /Volumes/IPOD, or the
+# one disk that looks like an iPod with NanoApps (an Apps folder, and a
+# NanoApps or iOS folder); IPOD_VOLUME=/Volumes/NAME picks one by hand
+if [ -z "${IPOD_VOLUME:-}" ] && [ -z "$BVOL" ] && [ ! -d "$VOL/Apps" ]; then
+	found=; n=0
+	for v in /Volumes/*; do
+		[ -d "$v/Apps" ] && { [ -d "$v/NanoApps" ] || [ -d "$v/iOS" ]; } && { found=$v; n=$((n + 1)); }
+	done
+	[ $n -gt 1 ] && die "more than one iPod-like disk; say which: IPOD_VOLUME=/Volumes/NAME sh $0"
+	[ -n "$found" ] && VOL=$found
+fi
+[ -d "$VOL/Apps" ] || die "no iPod with NanoApps at $VOL (no Apps folder). Put it in Disk Mode and wait for Finder to show it."
 if [ "${IPOD_TEST_DIR:-0}" != 1 ]; then
 	mp=$(df -P "$VOL" | awk 'NR == 2 { for (i = 1; i <= 5; i++) $i = ""; sub(/^ +/, ""); print }')
 	[ "$mp" = "$VOL" ] || die "$VOL is not a mounted disk"
 fi
 echo "iPod:    $VOL"
-echo "Backup:  $(dirname "$LAST")"
+[ -n "$LAST" ] && echo "Backup:  $(dirname "$LAST")"
 
 BUILT=
 [ -f "$ISUMS" ] && BUILT=$(sed -n 's/^\([0-9a-f]\{64\}\)  iPod\/Sailfish\/sailfish.sqfs$/\1/p' "$ISUMS")
