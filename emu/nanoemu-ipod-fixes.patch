@@ -1,0 +1,81 @@
+diff --git a/emulator/build.sh b/emulator/build.sh
+index a41ef22..d6517d8 100755
+--- a/emulator/build.sh
++++ b/emulator/build.sh
+@@ -99,8 +99,10 @@ grep -q "CONFIG_NANO7" "$QEMU_DIR/configs/devices/arm-softmmu/default.mak" || \
+ # QEMU source patches (machine/patches/, applied once; -R --dry-run detects
+ # an already patched tree). darwin-poll-ns: sub-ms timers on hosts without
+ # ppoll (macOS) - without it guest apps time out there (Session 66);
+-# sdl-hidpi: the SDL window at native Retina density (exact integer zoom).
+-for p in darwin-poll-ns sdl-hidpi; do
++# sdl-hidpi: the SDL window at native Retina density (exact integer zoom);
++# a5-ldrd-overlap: LDRD (register) with Rm = Rt or Rt2 is UNDEF, as on the
++# iPod's Cortex-A5 (Android 1.6's Dalvik died of SIGILL there, 3 Dec 2026).
++for p in darwin-poll-ns sdl-hidpi a5-ldrd-overlap; do
+     pf="$HERE/machine/patches/$p.patch"
+     if ! patch -d "$QEMU_DIR" -p1 -R --dry-run -s -f < "$pf" >/dev/null 2>&1; then
+         echo "[build] applying $p.patch"
+diff --git a/emulator/machine/hw/arm/nano7_lcd.c b/emulator/machine/hw/arm/nano7_lcd.c
+index aff7c29..e603546 100644
+--- a/emulator/machine/hw/arm/nano7_lcd.c
++++ b/emulator/machine/hw/arm/nano7_lcd.c
+@@ -40,8 +40,9 @@
+  * (bit 0 0 -> 1) clears bit 1. Nothing waits for bit 1 to clear.
+  * Model: registers read back what was written. Every 16.67 ms GPIO 14
+  * goes low for 1 ms (falling edge -> pending). At each TE the enabled
+- * windows are composited (window 0 opaque, window 1 over it with its
+- * alpha); a changed composite is copied into the panel memory (GRAM), so
++ * windows are composited (window 0 over black with its pixels' alpha in
++ * ARGB8888, window 1 over it with its alpha); a changed composite is
++ * copied into the panel memory (GRAM), so
+  * direct DSI drawing survives until the OS flips a new frame. GRAM goes to
+  * nano7_ui.c (the QEMU console, rotation / zoom) at the TE after a change.
+  * The DSI FIFOs always read empty; packets complete at once. With
+@@ -155,7 +156,20 @@ static void lcd_window(Nano7LcdState *s, int w)
+             uint32_t p = lcd_pixel(fmt, row + x * bpp);
+             uint32_t *o = &s->comp[(dy + y) * NANO7_LCD_W + dx + x];
+ 
+-            if (w == 0) {
++            if (w == 0 && fmt == 7) {
++                /* An iPod nano 7G showed window-0 ARGB8888 pixels with
++                 * alpha 0x00 as black and 0xff as their colour (3 Dec
++                 * 2026, Linux's status lines next to an app's); values
++                 * between are modelled as a blend over black (unchecked). */
++                unsigned a = ((p >> 24) * galpha + 127) / 255;
++                uint32_t out = 0;
++                int sh;
++
++                for (sh = 0; sh < 24; sh += 8) {
++                    out |= ((((p >> sh) & 0xff) * a + 127) / 255) << sh;
++                }
++                *o = out;
++            } else if (w == 0) {
+                 *o = p & 0xffffff;
+             } else {
+                 unsigned a = ((p >> 24) * galpha + 127) / 255;
+diff --git a/emulator/machine/patches/a5-ldrd-overlap.patch b/emulator/machine/patches/a5-ldrd-overlap.patch
+new file mode 100644
+index 0000000..c53541c
+--- /dev/null
++++ b/emulator/machine/patches/a5-ldrd-overlap.patch
+@@ -0,0 +1,20 @@
++--- a/target/arm/tcg/translate.c	2026-12-03 15:29:28
+++++ b/target/arm/tcg/translate.c	2026-12-03 15:29:28
++@@ -5015,6 +5015,17 @@
++         unallocated_encoding(s);
++         return true;
++     }
+++    /*
+++     * nano7: Rm equal to Rt or Rt2 is UNPREDICTABLE from ARMv7 on, and the
+++     * iPod nano 7G's Cortex-A5 raises UNDEF for it (3 Dec 2026: Dalvik's
+++     * "ldrd r0, r1, [r3, r1]" in Android 1.6 died of SIGILL on an iPod
+++     * while QEMU ran it), so do the same here for ARMv7 cores.
+++     */
+++    if (arm_dc_feature(s, ARM_FEATURE_V7) &&
+++        (a->rm == a->rt || a->rm == a->rt + 1)) {
+++        unallocated_encoding(s);
+++        return true;
+++    }
++     addr = op_addr_rr_pre(s, a);
++ 
++     tmp = tcg_temp_new_i32();

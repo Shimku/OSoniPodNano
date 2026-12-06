@@ -1,0 +1,185 @@
+#!/bin/sh
+# PID 1 of the Linux with the Android and Sailfish tiles.
+#
+# Direct start from the iPod's Home Screen: the Android, Sailfish and Linux
+# tiles (NanoApps apps/ios, BOOT_TARGET) say what to start in memory, not
+# in a file: the iOS app writes "N7BOOT:<os> [image]" into the bundle's boot
+# slot, and shim.c copies it into the device tree, which Linux shows as
+# /sys/firmware/devicetree/base/chosen/nano7,boot:
+#   android Android/android-1.6.sqfs   that image, no Linux home
+#   android                            Android/.autostart, or the only image
+#   sailfish                           Sailfish/sailfish.sqfs, no Linux home
+#   chat                               the Chat program full screen (term llm)
+#   linux                              the OS tiles' linux.bin (it has
+#                                      /etc/nano-shrc): a shell on the screen
+#                                      (term sh); other bundles: the Linux home
+#   nothing                            the Linux home, as before
+# Nothing is written to the iPod and nothing is left behind for the next
+# start. If the chosen image is missing, the Linux home comes up and says so
+# in the status lines.
+#
+# The Linux home (initramfs/init, here /init.linux: launcher, serial shell)
+# runs as a child, unchanged. If a launcher tile writes an image path to
+# /tmp/android.go, this stops every Linux program and runs stage 1
+# (/bin/android-boot, android/rootfs/init), which stays PID 1 and hands over
+# to that OS with switch_root. Back to the iPod from Android or Sailfish:
+# hold Home for 2 s (the kernel restarts the iPod).
+/bin/busybox --install -s
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mount -t tmpfs tmpfs /tmp 2>/dev/null
+mkdir -p /mnt/ipod
+ST=/sys/module/nano7_lcd/parameters/status
+
+pick_android() {
+    # a path from the tile (Android/android-1.6.sqfs or android-1.6.sqfs)
+    if [ -n "$1" ]; then
+        case "$1" in
+            Android/*) [ -f "/mnt/ipod/$1" ] && echo "$1" && return ;;
+            *) [ -f "/mnt/ipod/Android/$1" ] && echo "Android/$1" && return ;;
+        esac
+        return
+    fi
+    if [ -f /mnt/ipod/Android/.autostart ]; then
+        n=$(head -n 1 /mnt/ipod/Android/.autostart | tr -d '\r')
+        case "$n" in
+            "") ;;
+            Android/*) [ -f "/mnt/ipod/$n" ] && echo "$n" && return ;;
+            *) [ -f "/mnt/ipod/Android/$n" ] && echo "Android/$n" && return ;;
+        esac
+    fi
+    n=0
+    found=
+    for f in /mnt/ipod/Android/android-*.sqfs /mnt/ipod/Android/android.sqfs; do
+        [ -f "$f" ] || continue
+        n=$((n + 1))
+        found=${f#/mnt/ipod/}
+    done
+    [ "$n" = 1 ] && echo "$found"
+}
+
+go_os() {
+    echo "nano7-boot: $1: starting, no Linux home" > /dev/hvc0
+    echo "Starting $1" > $ST 2>/dev/null
+    # stage 1 sends the log over USB itself: stop this one (the port stays)
+    [ -f /tmp/usbconsole.pid ] && kill -- -"$(cat /tmp/usbconsole.pid)" 2>/dev/null
+    exec /bin/android-boot "$1" </dev/console >/dev/console 2>&1
+}
+
+target=$(tr -d '\000' < /sys/firmware/devicetree/base/chosen/nano7,boot 2>/dev/null)
+target=${target#N7BOOT:}
+set -- $target
+what=$1
+path=$2
+echo "nano7-boot: target '${what:-linux}' ${path:+image $path}" > /dev/hvc0
+
+# The USB serial log (kernel log, and Android's, to a Mac with
+# kit/mac/nano-usb-log.sh): an empty file iOS/usblog on the iPod turns it
+# on at every start, before the OS (the Linux home's Settings switch does
+# the same for one session only).
+# Not for Android and Sailfish: with it on, Android froze in use, the whole
+# iPod, holding Home included (kit-12: 1.6, 2.3 and 4.0, cable in or out;
+# 6 Dec: 2.3 two minutes into Frozen Bubble with the file and the cable
+# out, while five sessions without the file, the same 2.3 among them, did
+# not freeze). Why is not known yet. Chat and the Linux tile keep it. For
+# tests only, iOS/usblog-all turns it on for Android and Sailfish as well.
+if [ -b /dev/nanda ] && mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod 2>/dev/null; then
+    usblog=
+    [ -e /mnt/ipod/iOS/usblog ] && usblog=1
+    case "$what" in
+        android|sailfish)
+            if [ -e /mnt/ipod/iOS/usblog-all ]; then
+                usblog=1
+            elif [ -n "$usblog" ]; then
+                usblog=
+                echo "nano7-boot: iOS/usblog: not for $what (it froze it); USB stays off" > /dev/hvc0
+            fi ;;
+    esac
+    umount /mnt/ipod 2>/dev/null
+    if [ -n "$usblog" ]; then
+        echo "nano7-boot: iOS/usblog: USB serial log on" > /dev/hvc0
+        usbserial on > /dev/hvc0 2>&1
+    fi
+fi
+missing=
+case "$what" in
+    android|sailfish)
+        if [ -b /dev/nanda ] && mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod 2>/dev/null; then
+            if [ "$what" = android ]; then
+                IMG=$(pick_android "$path")
+                [ -n "$IMG" ] && go_os "$IMG"
+                missing="Android: ${path:-no image chosen} not found"
+            else
+                [ -f /mnt/ipod/Sailfish/sailfish.sqfs ] && go_os Sailfish/sailfish.sqfs
+                missing="Sailfish: Sailfish/sailfish.sqfs not found"
+            fi
+            umount /mnt/ipod 2>/dev/null
+        else
+            missing="$what: the iPod's disk is not readable (no map)"
+        fi
+        echo "nano7-boot: $missing; Linux home instead" > /dev/hvc0
+        ;;
+    chat)
+        # what the Linux home's init sets up for its programs, then Chat alone
+        mkdir -p /dev/pts && mount -t devpts devpts /dev/pts 2>/dev/null
+        hostname ipod-nano
+        [ -b /dev/nanda ] && mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod 2>/dev/null
+        echo "nano7-boot: chat: starting, no Linux home" > /dev/hvc0
+        trap 'reboot -f' TERM
+        trap 'poweroff -f' USR2
+        # when Chat ends (its red back key, a short Home press, or it
+        # stopped) the iPod restarts: back to the iPod, as Chat's own lines
+        # say. It used to start Chat again, and term's back key and Home did
+        # nothing here (TERM_HOME_EXITS unset), so leaving did not leave and
+        # a Chat that was killed for memory came back in a loop (an iPod
+        # with the Linux kit's 42M model, 2 Dec)
+        TERM_HOME_EXITS=1 term llm </dev/null >/dev/hvc0 2>&1
+        echo "nano7-boot: chat ended, restarting the iPod" > /dev/hvc0
+        sync
+        reboot -f
+        ;;
+    linux)
+        # The Linux tile (kit-11): busybox's shell on the iPod's screen with
+        # term's keyboard, after a hello (/etc/nano-shrc: the kernel, the CPU,
+        # memory, where the iPod's files are). Only in the OS tiles'
+        # linux.bin, which has no Linux home; other bundles go on to theirs.
+        # The iPod's disk is mounted read-only, as for Chat. Leaving (the red
+        # back key, a short Home press, or exit) restarts the iPod.
+        if [ -f /etc/nano-shrc ]; then
+            mkdir -p /dev/pts && mount -t devpts devpts /dev/pts 2>/dev/null
+            hostname ipod-nano
+            [ -b /dev/nanda ] && mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod 2>/dev/null
+            echo "nano7-boot: linux: a shell on the screen, no Linux home" > /dev/hvc0
+            trap 'reboot -f' TERM
+            trap 'poweroff -f' USR2
+            cd /root
+            HOME=/root ENV=/etc/nano-shrc TERM_HOME_EXITS=1 term sh -i </dev/null >/dev/hvc0 2>&1
+            echo "nano7-boot: the Linux shell ended, restarting the iPod" > /dev/hvc0
+            sync
+            reboot -f
+        fi
+        ;;
+esac
+
+trap 'reboot -f' TERM
+trap 'poweroff -f' USR2
+/init.linux &
+if [ -n "$missing" ]; then
+    ( sleep 4; echo "$missing|Linux home instead" > $ST 2>/dev/null
+      sleep 20; echo "" > $ST 2>/dev/null ) &
+fi
+while :; do
+    sleep 1
+    [ -s /tmp/android.go ] && IMG=$(cat /tmp/android.go) && [ -n "$IMG" ] && break
+done
+echo "android-tile: $IMG: stopping Linux programs" > /dev/hvc0
+echo "Android: $IMG|stopping the Linux programs" > $ST 2>/dev/null
+kill -TERM -1 2>/dev/null
+sleep 1
+kill -KILL -1 2>/dev/null
+sleep 1
+swapoff -a 2>/dev/null
+umount /dev/pts 2>/dev/null
+umount /tmp 2>/dev/null
+exec /bin/android-boot "$IMG" </dev/console >/dev/console 2>&1

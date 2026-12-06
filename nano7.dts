@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * iPod nano 7G (N31, S5L8740) started by the xboot handoff.
+ * Memory: 64 MB at 0x08000000; the top 2 MB are left out: the framebuffer
+ * at 0x0be00000 and the handoff's log area at 0x0bf00000.
+ * The initramfs is built into the kernel.
+ */
+/dts-v1/;
+
+/ {
+	model = "Apple iPod nano 7G";
+	compatible = "apple,ipod-nano7", "apple,s5l8740";
+	#address-cells = <1>;
+	#size-cells = <1>;
+	interrupt-parent = <&vic0>;
+
+	aliases {
+		serial0 = &uart3;
+	};
+
+	chosen {
+		bootargs = "earlycon console=tty0 console=hvc0 rdinit=/init panic=10 oops=panic";
+		stdout-path = "serial0";
+		/* Home tiles: shim.c copies "N7BOOT:<os> [image]" here from the
+		 * bundle's boot slot (pack_linux.py); left as is, it means the Linux
+		 * home (android/tile/init). 96 bytes: the tag, then zeros. */
+		nano7,boot = [4e 37 42 4f 4f 54 3a 00 00 00 00 00 00 00 00 00
+			00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+			00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+			00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+			00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+			00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00];
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		framebuffer0: framebuffer@be00000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0be00000 0x65400>;
+			width = <240>;
+			height = <432>;
+			stride = <960>;
+			format = "a8r8g8b8";
+		};
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a5";
+			reg = <0>;
+		};
+	};
+
+	memory@8000000 {
+		device_type = "memory";
+		reg = <0x08000000 0x03e00000>;
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/* Strictly read-only flash access (mach-nano7/nand.c): the FMC
+		 * and the map the iOS app leaves before the handoff. */
+		nand@38a00000 {
+			compatible = "apple,s5l8740-nand-ro";
+			reg = <0x38a00000 0x1000>, <0x0be80000 0x80000>;
+		};
+
+		vic0: interrupt-controller@38e00000 {
+			compatible = "arm,pl192-vic";
+			reg = <0x38e00000 0x1000>;
+			interrupt-controller;
+			#interrupt-cells = <1>;
+		};
+
+		vic1: interrupt-controller@38e01000 {
+			compatible = "arm,pl192-vic";
+			reg = <0x38e01000 0x1000>;
+			interrupt-controller;
+			#interrupt-cells = <1>;
+		};
+
+		timer@3c700000 {
+			compatible = "apple,s5l8740-timer";
+			/* timer; VIC0, VIC1 and their edge glue (set up as iOS
+			 * does); LCD controller (tells the iPod from NanoEmu) */
+			reg = <0x3c700000 0x1000>, <0x38e00000 0x1000>,
+			      <0x38e01000 0x1000>, <0x38e02000 0x1000>,
+			      <0x38900000 0x1000>;
+			interrupts = <8>;
+		};
+
+		uart3: serial@3dd00000 {
+			compatible = "apple,s5l8740-uart";
+			reg = <0x3dd00000 0x1000>;
+		};
+
+		watchdog@3c800000 {
+			compatible = "apple,s5l8740-wdt";
+			reg = <0x3c800000 0x1000>;
+		};
+
+		cpufreq@3c500000 {
+			compatible = "apple,s5l8740-cpufreq";
+			/* CLKCON: CPU clock word and the PLL settings (read) */
+			reg = <0x3c500000 0x100>;
+		};
+
+		buttons@3c900000 {
+			compatible = "apple,s5l8740-buttons";
+			/* I2C1 (PMU), CLKCON, GPIO */
+			reg = <0x3c900000 0x1000>, <0x3c500000 0x1000>, <0x3cf00000 0x1000>;
+		};
+
+		touch@3d200000 {
+			compatible = "apple,s5l8740-touch";
+			/* SPI2, CLKCON, GPIO, external interrupts (transport order) */
+			reg = <0x3d200000 0x1000>, <0x3c500000 0x1000>,
+			      <0x3cf00000 0x1000>, <0x39700000 0x1000>;
+		};
+
+		audio@3ca00000 {
+			compatible = "apple,s5l8740-audio";
+			/* I2S0, SPI0 (codec), DMA engine 1, CLKCON, GPIO */
+			reg = <0x3ca00000 0x1000>, <0x3c300000 0x1000>,
+			      <0x38200000 0x1000>, <0x3c500000 0x1000>,
+			      <0x3cf00000 0x1000>;
+		};
+
+		/*
+		 * USB, device mode only, off until turned on at run time
+		 * (mach-nano7/nano7-usb.c). The glue powers the PHY and
+		 * clocks as the iOS driver does and stands in for the unknown
+		 * interrupt line by polling. dwc2 waits for its PHY, which the
+		 * glue offers only when nano7_usb.enable=1.
+		 */
+		usbglue: usb-glue@3c400000 {
+			compatible = "apple,s5l8740-usb-glue";
+			/* PHY, controller (PCGCCTL and the poll), CLKCON gates */
+			reg = <0x3c400000 0x1000>, <0x38400000 0x1000>,
+			      <0x3c500048 0x8>;
+			interrupt-controller;
+			#interrupt-cells = <1>;
+			#phy-cells = <0>;
+		};
+
+		usb@38400000 {
+			compatible = "apple,s5l8740-otg";
+			reg = <0x38400000 0x10000>;
+			interrupts-extended = <&usbglue 0>;
+			dr_mode = "peripheral";
+			phys = <&usbglue>;
+			phy-names = "usb2-phy";
+		};
+
+		/*
+		 * Bluetooth: UART1 and the BCM2076B1's power, off until turned
+		 * on at run time (mach-nano7/nano7-bt.c, nano7_bt.enable=1);
+		 * only then is ttyBT0 offered, with the node below, to hci_bcm.
+		 * The driver is also a 2-line GPIO controller: 0 = the chip's
+		 * power (supplies on, reset released, through the PMU), 1 =
+		 * the wake pin. 750,000 baud: exact on the 24 MHz UART clock,
+		 * the speed the iOS BlueTool uses.
+		 */
+		btuart: serial@3db00000 {
+			compatible = "apple,s5l8740-bt-uart";
+			/* UART1, CLKCON, GPIO, DMA engine 1 */
+			reg = <0x3db00000 0x1000>, <0x3c500000 0x1000>,
+			      <0x3cf00000 0x1000>, <0x38200000 0x1000>;
+			gpio-controller;
+			#gpio-cells = <2>;
+
+			bluetooth {
+				compatible = "brcm,bcm4330-bt";
+				max-speed = <750000>;
+				shutdown-gpios = <&btuart 0 0>;
+				device-wakeup-gpios = <&btuart 1 0>;
+			};
+		};
+
+		lcd@38900000 {
+			compatible = "apple,s5l8740-lcd-refresh";
+			reg = <0x38900000 0x1000>, <0x38300000 0x1000>, <0x3d800000 0x1000>;
+			apple,fb-address = <0x0be00000>;
+		};
+	};
+};

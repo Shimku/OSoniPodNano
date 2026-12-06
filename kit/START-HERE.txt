@@ -1,0 +1,21 @@
+@NAME@
+======
+
+One file, the kit folders: @FOLDERS@.
+The first, @TILES@, replaces @PREV@ (the Home tiles, linux.bin, Chat);
+copy it with its own copy-os-tiles.sh. Each folder's README.txt says
+what is new at the top, and how to copy it and take it off again.
+
+Chat's model file (19.7 MB) is not in this file: it is the same as in
+@PREV@, so it is copied from there (the check below makes sure):
+
+  cd ~/nano7-tests
+  tar -xf @NAME@.tar
+  mkdir -p @TILES@/iPod/Apps/Data/TinyTalk
+  cp @PREV@/iPod/Apps/Data/TinyTalk/TINYTALK2.BIN @TILES@/iPod/Apps/Data/TinyTalk/
+  for k in @FOLDERS@; do (cd $k && shasum -a 256 -c SHA256SUMS.txt | grep -v ': OK$'); done; echo UNPACK_DONE
+
+Nothing may print before UNPACK_DONE.
+
+Every result in these READMEs is from the emulator (NanoEmu) unless it
+says iPod.

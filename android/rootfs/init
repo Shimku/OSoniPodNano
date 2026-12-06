@@ -1,0 +1,616 @@
+#!/bin/sh
+# Stage 1 of Android on the nano (busybox). Nothing is written to the
+# iPod: its FAT volume is mounted read-only (the flash driver cannot write
+# anyway), the Android image on it is a read-only squashfs file, and every
+# write Android makes goes to a RAM overlay that is gone at the next start.
+# Two ways in: /init of the Android test bundle (make android), or
+# /bin/android-boot IMAGE from PID 1 of the Linux with the Android tile
+# (android/tile/init), after the Linux programs have stopped.
+#   android.img=PATH   image on the iPod (default Android/android.sqfs; the argument wins)
+#   android.zram=MB    compressed swap in RAM (default: android.zram in the image, else 24; 0 = none)
+#   android.stop=1     stay in this shell instead of starting Android
+#   android.sound=0    no sound bridge (tile/eacpipe.c)
+[ -e /bin/ls ] || /bin/busybox --install -s
+[ -e /proc/self ] || mount -t proc proc /proc
+[ -e /sys/kernel ] || mount -t sysfs sysfs /sys
+[ -e /dev/null ] || mount -t devtmpfs devtmpfs /dev 2>/dev/null
+arg() { for a in $(cat /proc/cmdline); do case "$a" in "$1="*) echo "${a#*=}";; esac; done; }
+IMG=${1:-$(arg android.img)}; IMG=${IMG:-Android/android.sqfs}
+ZRAM=$(arg android.zram)
+ST=/sys/module/nano7_lcd/parameters/status
+say() { echo "android-stage1: $*"; echo "android-stage1: $*" > /dev/tty1 2>/dev/null
+        [ -w $ST ] && echo "Android stage 1|$*" | cut -c1-120 > $ST 2>/dev/null; }
+fail() { say "$*"; say "staying in the stage-1 shell"; exec sh; }
+mkdir -p /mnt/ipod /lower /ram /newroot
+[ -b /dev/nanda ] || fail "no iPod storage (no map from the iOS app)"
+grep -q " /mnt/ipod " /proc/mounts || mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod || fail "cannot mount the iPod volume"
+[ -f "/mnt/ipod/$IMG" ] || fail "no /mnt/ipod/$IMG"
+losetup -r /dev/loop0 "/mnt/ipod/$IMG" || fail "losetup failed"
+mount -t squashfs -o ro /dev/loop0 /lower || fail "not a squashfs image: $IMG"
+mount -t tmpfs -o mode=0755 tmpfs /ram
+mkdir -p /ram/u /ram/w
+[ -n "$ZRAM" ] || ZRAM=$(cat /lower/android.zram 2>/dev/null); ZRAM=${ZRAM:-24}
+if [ -f /lower/file_contexts.bin ]; then
+    # SELinux releases (7.0): init relabels / and fails with EOPNOTSUPP on an
+    # overlay root (7.0's policy has no labelling rule for overlay, run 20:47).
+    # The root is a RAM copy instead (tmpfs can be labelled) and only /system
+    # is an overlay on the read-only image.
+    mount -t tmpfs -o mode=0755 tmpfs /newroot || fail "tmpfs root failed"
+    for f in /lower/* /lower/.[!.]*; do
+        [ -e "$f" ] || continue
+        case "${f##*/}" in system) mkdir /newroot/system ;; *) cp -a "$f" /newroot/ ;; esac
+    done
+    k=$(du -sk /newroot 2>/dev/null | cut -f1)
+    # /system straight from the image, read-only: its files keep their
+    # SELinux labels (squashfs xattrs). On an overlay they read as
+    # unlabeled and 7.0 init starts no service from /system ("does not
+    # have a SELinux domain defined", run 22:04)
+    mount --bind /lower/system /newroot/system || fail "system bind failed"
+    say "SELinux layout: / in RAM ($k kB copied), /system read-only from the image"
+else
+    mount -t overlay overlay -o lowerdir=/lower,upperdir=/ram/u,workdir=/ram/w /newroot || fail "overlay failed"
+fi
+# The compression: lz4 for Android, as always. Other images (Sailfish),
+# since os-tiles-13: zstd and 80 MB. With Calculator open (NanoEmu, iPod
+# speed) zstd held 40 MB of swapped memory in 8.5 MB of RAM, lz4 42 MB in
+# 13.7 MB: about 5 MB more for the apps, opening as fast. An iPod file next
+# to the image, zram.txt with "ALGORITHM MB" (lz4 or zstd; for tests),
+# sets both for those images only.
+ZALG=lz4
+SF_ZALG=zstd SF_ZRAM=80
+if [ ! -f /lower/init.rc ]; then
+    ZALG=$SF_ZALG; ZRAM=$SF_ZRAM
+    zt="/mnt/ipod/$(dirname "$IMG")/zram.txt"
+    if [ -f "$zt" ]; then
+        read -r za zm < "$zt"; za=$(echo "$za" | tr -d '\r'); zm=$(echo "$zm" | tr -d '\r')
+        case "$za" in lz4|zstd) ZALG=$za ;; esac
+        [ "$zm" -ge 0 ] 2>/dev/null && ZRAM=$zm
+        say "zram from $(dirname "$IMG")/zram.txt: $ZALG ${ZRAM} MB"
+    fi
+fi
+if [ "$ZRAM" -gt 0 ] 2>/dev/null && [ -e /sys/block/zram0 ]; then
+    echo $ZALG > /sys/block/zram0/comp_algorithm 2>/dev/null || { ZALG=lz4; echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null; }
+    echo $((ZRAM * 1024 * 1024)) > /sys/block/zram0/disksize && mkswap /dev/zram0 >/dev/null && swapon /dev/zram0 && \
+        say "zram swap ${ZRAM} MB ($ZALG)"
+    # 100 as before: 200 (prefer swap to dropping file pages) cut 2.3's
+    # storage reads from 414 to 46 MB but swapped its working set in and out
+    # (600,000 faults, home 124 s instead of 60-70 s; emulator, 1 Dec)
+    echo ${SWAPPINESS:-100} > /proc/sys/vm/swappiness
+fi
+# storage reads (emulator, by home: 2.3 400-750 MB, 4.0 over 850 MB from a
+# 58-94 MB image): under memory pressure every read-ahead page is thrown away
+# again before it is used. Small read-ahead on the image's loop device and
+# the flash; keep squashfs's inode and directory caches longer.
+RA=$(arg android.readahead); RA=${RA:-16}
+for q in /sys/block/loop*/queue/read_ahead_kb /sys/block/nanda/queue/read_ahead_kb; do
+    [ -w "$q" ] && echo $RA > "$q"
+done
+echo 50 > /proc/sys/vm/vfs_cache_pressure
+echo 0 > /proc/sys/vm/watermark_boost_factor 2>/dev/null
+say "storage read-ahead ${RA} KB, swappiness $(cat /proc/sys/vm/swappiness)"
+# CPU: Linux starts at the clock RetailOS left (342 MHz); the iOS port runs
+# the same iPod at 684 MHz at every start (its switch, in
+# kernel/.../nano7-cpufreq.c). 684 MHz by default again (3 Dec): from 2 to
+# 3 Dec it was off, after the first iPod starts at 684 MHz froze; but a
+# start at 342 MHz froze the same way, the flash driver could spin for good
+# (fixed since os-tiles-5), and after that fix every start at 684 MHz on
+# the iPod ran without a freeze (Android 2.3 three times, Sailfish once).
+# An empty file Android/noboost on the iPod (made in Finder; for the
+# Sailfish tile too) or android.boost=0 keeps 342 MHz. Android/boost684 is
+# no longer needed.
+BOOST=/sys/module/nano7_cpufreq/parameters/ios_boost
+# The clock is read from the register (cpuinfo_cur_freq): ios_boost switches
+# it directly, so scaling_cur_freq (cpufreq's own record) would still say 342.
+cpu_mhz() { echo $(($(cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_cur_freq 2>/dev/null || echo 0) / 1000)); }
+if [ -e /mnt/ipod/Android/noboost ] || [ "$(arg android.boost)" = 0 ]; then
+    say "CPU stays at $(cpu_mhz) MHz (Android/noboost)"
+elif [ -w $BOOST ]; then
+    echo 1 > $BOOST
+    say "CPU $(cpu_mhz) MHz (342: an empty file Android/noboost)"
+fi
+# Android images have init.rc at the top. Any other image (the Sailfish
+# tile's) gets the same start (the image, a RAM overlay, zram, the clock,
+# the status lines) and none of Android's own steps below; its /init does
+# the rest. Its name for the status lines: nano-os.name in the image.
+ANDROID=; [ -f /lower/init.rc ] && ANDROID=1
+REL=$(cat /lower/android.release 2>/dev/null)
+[ -n "$REL" ] || REL=$(cat /lower/nano-os.name 2>/dev/null)
+REL=${REL:-${IMG##*/}}
+say "$REL from $IMG, $(grep MemTotal /proc/meminfo | tr -s ' ')"
+say "free before Android: $(grep MemAvailable /proc/meminfo | tr -s ' ')"
+# Android 1.x-2.2 draw RGB565 whatever the panel format; 2.3 gralloc
+# writes RGBX (red/blue swapped on this a8r8g8b8 panel) and does 565 fine;
+# 4.x draws 32-bit pixels whose alpha byte is 0, which the iPod's LCD
+# controller shows as black (it uses the alpha; NanoEmu now does too);
+# 5.0 SurfaceFlinger finds no software EGL config for the 32-bit format
+# ("no suitable EGLConfig found"), libagl has RGB565 ones: for every release
+# swap the 32-bit fb0 for the RAM-backed RGB565 one (kernel/fb565_lite.c),
+# which copies to it with alpha 0xff.
+# An empty file Android/console on the iPod keeps the kernel's text console
+# on the screen while Android starts (Android's log lines, logger_lite, are
+# in it), and no RGB565 framebuffer: whatever Android draws shows on the
+# 32-bit one, in wrong colours. For finding out on an iPod why Android's
+# screen stays black (3 Dec), where there is no serial cable. Android images
+# only (it once drew the console over Sailfish).
+CONSOLE=; [ -n "$ANDROID" ] && [ -e /mnt/ipod/Android/console ] && CONSOLE=1 && say "console kept on the screen (Android/console)"
+[ -z "$CONSOLE" ] && case "$(cat /lower/android.release 2>/dev/null)" in "Android "*)
+    echo be00000.framebuffer > /sys/bus/platform/drivers/simple-framebuffer/unbind 2>/dev/null
+    echo 1 > /sys/module/fb565_lite/parameters/enable && say "RGB565 framebuffer" ;;
+esac
+# 4.2 and up: /data on its own tmpfs (installd renames directories there,
+# which overlayfs refuses with EXDEV without xattr support on the RAM upper;
+# 4.2's installd quit at once: "Failed to move legacy media path: Cross-device
+# link", NanoEmu, 4 Dec)
+case "$(cat /lower/android.release 2>/dev/null)" in "Android 4."[2-9]*|"Android "[5-9]*|"Android 1"[0-9]*)
+    mount -t tmpfs -o mode=0771 tmpfs /newroot/data && say "/data on tmpfs" ;;
+esac
+# Any other image: empty files named softpipe or llvmpipe next to it on the
+# iPod (Sailfish/softpipe, made in Finder) choose its software OpenGL
+# renderer; stage 1 leaves the choice in /.nano-gallium for its /init
+# (the Sailfish image can't see the iPod's disk).
+# With neither file: softpipe, for the home screen and the apps (os-tiles-13).
+# On the iPod, Sailfish's apps opened only while everything drew with
+# softpipe (kits 6 to 9: Settings at about 11 frames a second). Since
+# llvmpipe drew the home screen (kit-10: everything; kit-11 and 12: the
+# home screen only, the image's own default) the home screen came up
+# sooner but apps never opened (Settings and Calculator hung; on 6 Dec two
+# empty app windows, 10 minutes), which the emulator never showed.
+# Sailfish/llvmpipe still puts both on llvmpipe.
+SFCONF=
+if [ -z "$ANDROID" ]; then
+    gal=softpipe
+    for g in softpipe llvmpipe; do
+        [ -e "/mnt/ipod/$(dirname "$IMG")/$g" ] && gal=$g
+    done
+    echo $gal > /newroot/.nano-gallium && say "renderer: $gal (home screen and apps)"
+    # Sailfish's /init reads /etc/nano-sfreal.conf first (shell lines,
+    # export NAME=value), and so do its home screen and apps. An iPod file
+    # Sailfish/sfreal.conf (plain text, for tests) takes its place; without
+    # one, stage 1 writes its own (SFCONF below, may be empty).
+    c="/mnt/ipod/$(dirname "$IMG")/sfreal.conf"
+    if [ -f "$c" ]; then
+        tr -d '\r' < "$c" > /newroot/etc/nano-sfreal.conf && say "Sailfish settings: $(dirname "$IMG")/sfreal.conf"
+    elif [ -n "$SFCONF" ]; then
+        printf '%s\n' "$SFCONF" > /newroot/etc/nano-sfreal.conf
+    fi
+fi
+# ---- Android only, from here to "end of Android only" ----
+if [ -n "$ANDROID" ]; then
+# the iPod's buttons for Android (the copy in this linux.bin wins over the
+# one in the image): Home = Home, Power = Back, Play = Menu, Volume +/-
+for f in /usr/share/android/*.kl; do
+    [ -f "$f" ] && mkdir -p /newroot/system/usr/keylayout && cp "$f" /newroot/system/usr/keylayout/
+done
+# Apps, chosen in Finder on the iPod (Disk Mode), at every start (kit-11):
+# - Every .apk in Android/apps is one of Android's apps from the next start
+#   on, and gone at the start after its file is deleted. It stays on the
+#   iPod (read-only): Android's root sees the folder at /nano/apps, and
+#   /system/app gets a link to each file, so Android takes it as one of its
+#   own apps. Nothing is installed or copied (every start begins from the
+#   image anyway). Android itself leaves out an app that needs a newer
+#   release. Native code (lib/armeabi in the .apk, else lib/armeabi-v7a)
+#   goes to /system/lib in RAM, where these releases look for a system
+#   app's libraries; a library name that is already there is left alone.
+#   Files starting with "._" (the Mac's extra files on FAT disks) are not apps.
+# - Android/hide.txt: built-in apps to leave out, one name a line, as in the
+#   image's /system/app (Browser, Calculator, AlarmClock or DeskClock,
+#   LatinIME...; "Clock" and "Keyboard" work too; any case). The ones Android
+#   needs to start (launcher, SystemUI, Settings, providers, setup) stay.
+APPS=/mnt/ipod/Android/apps
+lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+if [ -d $APPS ]; then
+    mkdir -p /newroot/nano/apps && mount --bind $APPS /newroot/nano/apps
+    n=0; names=
+    for f in $APPS/*; do
+        b=${f##*/}
+        case "$(lower "$b")" in ._*) continue ;; *.apk) ;; *) continue ;; esac
+        [ -f "$f" ] || continue
+        s=nano-$(printf '%s' "${b%.*}" | tr -c 'A-Za-z0-9._-' '_')
+        i=1; l=$s
+        while [ -e "/newroot/system/app/$l.apk" ] || [ -L "/newroot/system/app/$l.apk" ]; do i=$((i + 1)); l=$s-$i; done
+        ln -s "/nano/apps/$b" "/newroot/system/app/$l.apk" || continue
+        ents=$(unzip -l "$f" 2>/dev/null | awk '{ print $NF }')
+        abi=armeabi
+        echo "$ents" | grep -q '^lib/armeabi/[^/]*\.so$' || abi=armeabi-v7a
+        for e in $(echo "$ents" | grep "^lib/$abi/[^/]*\.so\$"); do
+            so=${e##*/}
+            [ -e "/newroot/system/lib/$so" ] && { say "app $b: $so is already in /system/lib, left alone"; continue; }
+            unzip -p "$f" "$e" > "/newroot/system/lib/$so" && chmod 644 "/newroot/system/lib/$so"
+        done
+        n=$((n + 1)); names="$names ${b%.*}"
+    done
+    say "your apps (Android/apps): $n$names"
+fi
+if [ -f /mnt/ipod/Android/hide.txt ]; then
+    hidden=
+    for w in $(tr -d '\r' < /mnt/ipod/Android/hide.txt | sed 's/#.*//'); do
+        case "$(lower "$w")" in clock) w="AlarmClock DeskClock" ;; keyboard) w=LatinIME ;; esac
+        for x in $w; do
+            for a in /newroot/system/app/*.apk; do
+                [ -e "$a" ] || continue
+                base=${a##*/}; base=${base%.apk}
+                [ "$(lower "$base")" = "$(lower "$x")" ] || continue
+                case "$base" in Launcher*|SystemUI|Settings|*Provider|PackageInstaller|DefaultContainerService|SdkSetup|\
+                    CertInstaller|KeyChain|InputDevices|FusedLocation|Shell|Keyguard|nano-*)
+                    say "hide.txt: $base stays (Android needs it; your own apps: delete the file)"; continue ;;
+                esac
+                rm -f "$a" "/newroot/system/app/$base.odex" && hidden="$hidden $base"
+            done
+        done
+    done
+    say "hidden (Android/hide.txt):${hidden:- none of those names are built in}"
+fi
+# 1.6's wallpaper: with no wallpaper file, 1.6 uses its default picture
+# (640 x 480) scaled to the screen's density, 480 x 360, which is shorter
+# than this screen: dark bars above and below it, and on the side pages
+# (photos from the iPod, 4 Dec). A picked wallpaper is a file, drawn at its
+# own size, and fills the screen. So the same default picture goes in as
+# that file (where 1.6's wallpaper service keeps it; the Settings app's
+# folder, user system), as if picked from the wallpaper list.
+case "$REL" in "Android 1."*)
+    w=/newroot/data/data/com.android.settings
+    if [ ! -e $w/files/wallpaper ]; then
+        mkdir -p $w/files && unzip -p /newroot/system/framework/framework-res.apk \
+            res/drawable/default_wallpaper.jpg > $w/files/wallpaper 2>/dev/null
+        if [ -s $w/files/wallpaper ]; then
+            chown -R 1000:1000 $w && chmod 751 $w && chmod 771 $w/files && chmod 660 $w/files/wallpaper
+            say "wallpaper: 1.6's default, at its own size"
+        else
+            rm -rf $w
+        fi
+    fi ;;
+esac
+# 4.0's wallpaper: a black strip 24 px wide down the left of the home screen
+# (NanoEmu, 4-5 Dec: (480 - 432) / 2, as if the picture had been made for a
+# 432-wide wallpaper while the launcher asks for 480 x 432; "dumpsys
+# wallpaper": mWidth=480 mHeight=432). The wallpaper service keeps that size
+# in wallpaper_info.xml; written here first, it has 480 x 432 from the start.
+case "$REL" in "Android 4.0"*|"Android 4.1"*)
+    w=/newroot/data/system
+    if [ ! -e $w/wallpaper_info.xml ]; then
+        mkdir -p $w && chown 1000:1000 $w && chmod 775 $w
+        printf "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<wp width=\"480\" height=\"432\" name=\"\" />\n" > $w/wallpaper_info.xml
+        chown 1000:1000 $w/wallpaper_info.xml && chmod 600 $w/wallpaper_info.xml
+        say "wallpaper size 480 x 432 (4.0)"
+    fi ;;
+esac
+# Zygote waits until installd listens. At first boot system_server asks
+# installd to make every app's data folder and compile its code (these SDK
+# images have no pre-dexopt). If it asks before installd listens, it does
+# not ask again ("Installer: connection failed", 1.6 in NanoEmu, 1 Dec):
+# no app has its folder or its code, the launcher dies first, and the
+# screen stays black. zygote starts system_server, so zygote waits (at most
+# 30 s, then starts anyway) for installd's socket to be listening in
+# /proc/net/unix. Android's own sh (1.6 to 2.3) has no [ and no $(...),
+# so the wait runs in this busybox, bound into Android's root from RAM.
+mkdir -p /ram/bin /newroot/nano
+[ -x /ram/bin/busybox ] || cp /bin/busybox /ram/bin/busybox
+: > /newroot/nano/busybox && mount --bind /ram/bin/busybox /newroot/nano/busybox
+cat > /newroot/nano/zygote-wait.sh <<'EOS'
+# zygote, once installd listens (android/rootfs/init)
+i=0
+while [ $i -lt 300 ]; do
+    /nano/busybox awk '$NF == "/dev/socket/installd" && $4 == "00010000" { f = 1 } END { exit !f }' /proc/net/unix && break
+    /nano/busybox sleep 0.1
+    i=$((i + 1))
+done
+[ $i -lt 300 ] && /system/bin/log -p i -t nano7 "zygote: installd listens after $((i * 100)) ms" \
+               || /system/bin/log -p w -t nano7 "zygote: installd still not listening after 30 s, starting anyway"
+exec "$@"
+EOS
+if grep -q '^service zygote /system/bin/app_process' /newroot/init.rc; then
+    sed -i 's#^service zygote /system/bin/app_process#service zygote /nano/busybox sh /nano/zygote-wait.sh /system/bin/app_process#' /newroot/init.rc
+    say "zygote waits for installd"
+fi
+# Test only (tests/android_tile_emu.py --slow-installd): an empty file
+# Android/test-slowinstalld starts installd 12 s late, which is that race
+# made sure: without the wait above, system_server finds no installd.
+if [ -e /mnt/ipod/Android/test-slowinstalld ]; then
+    printf '/nano/busybox sleep 12\nexec /system/bin/installd\n' > /newroot/nano/slow-installd.sh
+    sed -i 's#^service installd /system/bin/installd#service installd /nano/busybox sh /nano/slow-installd.sh#' /newroot/init.rc
+    say "test: installd starts 12 s late"
+fi
+# Test only (tests/android_tile_emu.py --slow-sm): an empty file
+# Android/test-slowsm starts servicemanager 8 s late, so every service that
+# calls it comes first: the start-up race the kernel's binder now waits out
+# (android/kernel/0005-binder-wait-for-context-manager.patch).
+if [ -e /mnt/ipod/Android/test-slowsm ]; then
+    printf '/nano/busybox sleep 8\nexec /system/bin/servicemanager\n' > /newroot/nano/slow-sm.sh
+    sed -i 's#^service servicemanager /system/bin/servicemanager#service servicemanager /nano/busybox sh /nano/slow-sm.sh#' /newroot/init.rc
+    say "test: servicemanager starts 8 s late"
+fi
+# sound: Android writes 44.1 kHz stereo PCM to /dev/eac (the emulator's
+# sound device); here that is a FIFO read by eacpipe, which plays it on
+# the nano's ALSA card at the kernel's ear-safe level (starts at -36 dB,
+# ceiling -20 dB). 4.x loads the HAL for ro.hardware, which is not
+# "goldfish" here: the goldfish HAL (it only writes /dev/eac) is used as
+# the default one.
+# An empty file Android/nosound on the iPod starts Android without it (to
+# see whether the sound path is what keeps Android from starting there).
+if [ -e /mnt/ipod/Android/nosound ]; then
+    say "sound: off (Android/nosound)"
+elif [ "$(arg android.sound)" != 0 ] && [ -x /bin/eacpipe ] && [ -e /dev/snd/pcmC0D0p ]; then
+    mkfifo -m 666 /newroot/eac && mkdir -p /ram/eacroot/dev && mount --bind /dev /ram/eacroot/dev && \
+        printf '\non init\n    symlink /eac /dev/eac\n' >> /newroot/init.rc && \
+        { /bin/eacpipe /newroot/eac /ram/eacroot </dev/null >/dev/console 2>&1 & } && say "sound: /dev/eac -> ALSA"
+    hw=/newroot/system/lib/hw
+    [ -f $hw/audio.primary.goldfish.so ] && [ ! -e $hw/audio.primary.default.so ] && \
+        cp $hw/audio.primary.goldfish.so $hw/audio.primary.default.so
+fi
+# keep the screen on: with no lights or suspend here, Android's screen
+# timeout (60 s) only stops SurfaceFlinger drawing until the next key, and
+# that key is used up to "wake" a screen that never went dark. "svc power
+# stayon true" (Stay awake while charging; the kernel's test power supply
+# says AC), from a one-shot root service in RAM, tried every 5 s until
+# dumpsys power shows it took (the first try at 26 s came before the power
+# service was up and failed, 2.3 run 19:05). Old shells: no $((...)), no grep.
+# Then one short click (see below).
+cat > /newroot/nano-boot.sh <<'EOS'
+# started by init once Android reports boot completed (the init.rc
+# property triggers below; it can run twice, which is harmless).
+# Android 1.6 to 2.3's sh has no "[" and its command substitutions did not
+# work here (runs 20:11 to 23:10), so this script uses neither.
+# tells the 2.2 start-up watchdog below that Android got this far (RAM only)
+echo 1 > /dev/.nano7-booted
+sleep 3
+# (the screen staying on: nanostay below, from the start)
+# The click used to come after svc's 60 s here. Right after boot completed
+# 4.2's sound is not ready yet (NanoEmu, 5 Dec: no click at 3 s), so wait.
+sleep 20
+# a short click when Android is ready (2.2 and up have the sound and the
+# player; 1.6 has neither, so this just fails there): a sound check through
+# the iPod's headphones, at the kernel's level
+log -p w -t nano7 "ready click"
+stagefright -a -o /system/media/audio/ui/camera_click.ogg >/dev/null 2>&1 &
+p=$!
+sleep 5
+kill $p 2>/dev/null
+EOS
+printf '\nservice nanoboot /system/bin/sh /nano-boot.sh\n    oneshot\n    disabled\n\non property:sys.boot_completed=1\n    start nanoboot\n\non property:dev.bootcomplete=1\n    start nanoboot\n' >> /newroot/init.rc
+# The screen stays on: "Stay awake while charging" (the kernel's test power
+# supply always says AC). Without it Android goes to sleep after 60 s
+# without a touch: on this iPod the last picture stays on the panel, touches
+# are dropped (it looks frozen), and a button wakes it into the lock screen
+# (eighth iPod test, 5 Dec: 1.6, 2.3 and 4.0 left alone for a few minutes;
+# 4.0 woke to its lock screen). It used to be set once, 3 s after boot
+# completed, by svc (an app_process: slow to start under memory pressure)
+# given 60 s; the emulator always made it, the iPod evidently not. Now from
+# "on boot": as soon as the power service answers, svc is run until dumpsys
+# power shows it took (each try given 120 s), for up to about 20 minutes.
+# busybox's sh (Android 1.6-2.3's sh has no [ or $(...)); svc and dumpsys
+# are Android's. 4.2 calls the setting mStayOnWhilePluggedInSetting.
+cat > /newroot/nano/stay-on.sh <<'EOS'
+B=/nano/busybox
+on() { dumpsys power 2>/dev/null | $B grep -q -E 'mStayOnConditions=[1-9]|mStayOnWhilePluggedInSetting=[1-9]'; }
+up() { dumpsys power 2>/dev/null | $B grep -q mStayOn; }
+i=0
+while [ $i -lt 40 ]; do
+    i=$((i + 1))
+    if up; then
+        on && break
+        svc power stayon true >/dev/null 2>&1 &
+        p=$!
+        t=0
+        while [ $t -lt 120 ] && ! on; do $B sleep 5; t=$((t + 5)); done
+        kill $p 2>/dev/null
+        on && break
+    fi
+    $B sleep 10
+done
+if on; then log -p w -t nano7 "stay awake while charging: on (try $i)"
+else log -p e -t nano7 "stay awake while charging: still off after $i tries"; fi
+EOS
+printf '\nservice nanostay /nano/busybox sh /nano/stay-on.sh\n    oneshot\n    disabled\n\non boot\n    start nanostay\n' >> /newroot/init.rc
+# Home and the "set up" flag: kit-10 to kit-12 ran SdkSetup once more 20 s
+# after boot completed, against a race in which the lock screen keeps its
+# cached "not set up" and Home does nothing. That could not work (the settings
+# provider skips a write of the value it already has, so the lock screen is
+# never told), and it cost two app_process starts. mkandroid.py now makes the
+# lock screen's isDeviceProvisioned() answer yes, and 4.x's
+# isLockScreenDisabled() too (no lock screen).
+# 4.x: the SDK's setup app (it sets device_provisioned; without that the
+# Home key does nothing) disables itself, which kills it before it can
+# finish, and 4.0 then starts no home screen at all (NanoEmu, 2 Dec; a fast
+# machine finishes first). 15 s and 40 s after boot completed: if the
+# launcher does not have the focus, ask for the home screen.
+case "$REL" in "Android 4."*)
+    cat > /newroot/nano-home.sh <<'EOS'
+for t in 15 25; do
+    /nano/busybox sleep $t
+    dumpsys window windows 2>/dev/null | /nano/busybox grep -q 'mCurrentFocus.*com.android.launcher' && exit 0
+    log -p w -t nano7 "no launcher yet: asking for the home screen"
+    am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1
+done
+EOS
+    printf '\nservice nanohome /system/bin/sh /nano-home.sh\n    oneshot\n    disabled\n\non property:sys.boot_completed=1\n    start nanohome\n' >> /newroot/init.rc
+    say "home screen check after boot (4.x)" ;;
+esac
+fi
+# ---- end of Android only ----
+[ "$(arg android.stop)" = 1 ] && fail "android.stop=1"
+# kernel messages on the panel would draw over Android (4.0 does not set
+# KD_GRAPHICS): detach the framebuffer console, the serial console stays
+[ -z "$CONSOLE" ] && for v in /sys/class/vtconsole/vtcon*; do
+    grep -q "frame buffer" $v/name 2>/dev/null && echo 0 > $v/bind
+done
+# SELinux images (research): 7.0's init prints nothing after ueventd, so a
+# watcher left behind in the old root lists every process with its kernel
+# wait point on the serial console every 20 s for 10 minutes (read-only)
+if [ -f /newroot/file_contexts.bin ]; then
+    # all of init's messages (the kernel limits /dev/kmsg writers to 10 lines per 5 s)
+    echo on > /proc/sys/kernel/printk_devkmsg 2>/dev/null
+    mkdir -p /ram/proc && mount -t proc proc /ram/proc && mkdir -p /ram/bin && cp /bin/busybox /ram/bin/busybox
+    ( n=0; while [ $n -lt 30 ]; do /ram/bin/busybox sleep 20; n=$((n+1))
+        echo "android-ps: --- $n"
+        for d in /ram/proc/[0-9]*; do
+            [ -r $d/stat ] || continue
+            read -r st < $d/stat; w=; read -r w < $d/wchan 2>/dev/null
+            r=${st#*) }
+            echo "android-ps: ${st%%) *}) ${r%% *} wchan=$w"
+        done
+    done ) </dev/null >/dev/console 2>&1 &
+fi
+# 2.2 only: MountService can hang for good at start-up ("Waiting too long
+# for mReady!" every 5 s, home never comes; 4 of about 30 boots here). Its
+# vold connector calls back before its output stream is set, the first
+# command fails with "No connection to daemon" and the reply it waits for
+# never comes; 2.3 does it in the other order. A watcher left in the old
+# root restarts system_server (zygote and init bring it back, home about
+# 20 s later) when that warning keeps coming for 30 s, or when Android has
+# not reported boot completed 180 s after start (normal: about 40 s); at
+# most 4 times. Override for tests: android.bootwatch (seconds) in the image.
+case "$REL" in "Android 2.2"*)
+    BW=$(cat /lower/android.bootwatch 2>/dev/null); BW=${BW:-180}
+    mkdir -p /ram/proc && mount -t proc proc /ram/proc && mkdir -p /ram/bin && cp /bin/busybox /ram/bin/busybox
+    ( B=/ram/bin/busybox; k=0; t=0; run=0; last=0
+      while [ $k -lt 4 ]; do
+        $B sleep 10; t=$((t+10))
+        [ -e /ram/proc/1/root/dev/.nano7-booted ] && exit 0
+        n=$($B dmesg | $B grep -c "Waiting too long for mReady")
+        if [ "$n" -gt "$last" ]; then run=$((run+1)); else run=0; fi
+        last=$n
+        why=
+        [ $run -ge 3 ] && why="MountService waiting for 30 s"
+        [ $t -ge $BW ] && why="no boot completed $BW s after start"
+        [ -n "$why" ] || continue
+        for d in /ram/proc/[0-9]*; do
+            read -r st < $d/stat 2>/dev/null || continue
+            case "$st" in *"(system_server)"*)
+                echo "android: $why (2.2 MountService start-up hang), restarting system_server"
+                kill -9 ${st%% *} ;;
+            esac
+        done
+        k=$((k+1)); t=0; run=0
+      done ) </dev/null >/dev/console 2>&1 &
+    say "2.2 start-up watchdog: ${BW} s" ;;
+esac
+# Diagnostics for a start on the iPod (no serial cable there): status lines
+# at the bottom of the panel, every 3 s, from a watcher left in the old root
+# (time, free memory, swap, flash read, the two programs that used the most
+# CPU in those 3 s, the last log line), and the same lines in the kernel
+# log every 12 s. The watcher runs at nice -15 and the panel refresh at
+# high priority, so a busy Android cannot starve them (on an iPod, 3 Dec,
+# Android's screen went black with no status lines while hold Home, already
+# at high priority, still worked). They go away 15 s after Android's
+# home screen is up (60 s until 4 Dec: on the iPod they covered the bottom
+# of 1.6's home screen for a minute, which looked like it was still starting). android.status=0 turns them off. If the USB serial
+# console was on (Linux Settings), the whole kernel log (Android's log is
+# in it, logger_lite) keeps going to the computer during Android.
+mkdir -p /ram/proc /ram/sys /ram/bin
+grep -q " /ram/proc " /proc/mounts || mount -t proc proc /ram/proc
+mount -t sysfs sysfs /ram/sys 2>/dev/null
+[ -x /ram/bin/busybox ] || cp /bin/busybox /ram/bin/busybox
+if [ "$(arg android.status)" != 0 ] && [ -w $ST ]; then
+    cat > /ram/nano-status.sh <<'EOS'
+# cheap on purpose (Android is short of memory and CPU while it starts):
+# shell built-ins for /proc, three programs (dmesg, two awk) a round, every 3 s
+B=/ram/bin/busybox; ST=/ram/sys/module/nano7_lcd/parameters/status; P=/ram/proc
+REL=$1; MAX=${2:-1200}; t=0; home=0; n=0; quiet=0
+S=${REL%% (*}	# "Android 2.3.7", not "Android 2.3.7 (API 10, armeabi-v7a)": the time must fit
+TOP=/ram/nano-cpu.prev; : > $TOP; tl=0
+# the two biggest CPU users since the last round, from /proc/PID/stat
+# (utime + stime, fields 14 and 15; the name in brackets may have spaces)
+top() {
+    $B cat $P/[0-9]*/stat 2>/dev/null | $B awk -v prev=$TOP -v dt="$1" '
+        { l = $0; p = index(l, "("); q = 0
+            for (i = length(l); i > p; i--) if (substr(l, i, 1) == ")") { q = i; break }
+            if (!q) next
+            n = split(substr(l, q + 2), f, " "); if (n < 13) next
+            pid = substr(l, 1, p - 2); cur[pid] = f[12] + f[13]; nm[pid] = substr(substr(l, p + 1, q - p - 1), 1, 12) }
+        END { while ((getline x < prev) > 0) { split(x, a, " "); old[a[1]] = a[2] }
+            close(prev)
+            for (k in cur) { if (!(k in old)) continue; d = cur[k] - old[k]
+                if (d > b1) { b2 = b1; n2 = n1; b1 = d; n1 = nm[k] } else if (d > b2) { b2 = d; n2 = nm[k] } }
+            printf "" > prev; for (k in cur) print k, cur[k] > prev
+            if (dt < 1) dt = 1
+            if (b1) printf "top: %s %d%%", n1, b1 / dt; else printf "top: -"
+            if (b2) printf ", %s %d%%", n2, b2 / dt }'
+}
+read -r t0 r < $P/uptime; t0=${t0%%.*}
+read -r cpu < /ram/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_cur_freq 2>/dev/null
+cpu=${cpu:+$((cpu / 1000)) MHz}; cpu=${cpu:-? MHz}
+while [ $home != 0 ] || [ $t -lt $MAX ]; do
+    a=0; st=0; sf=0
+    while read -r k v r; do
+        case $k in MemAvailable:) a=$v ;; SwapTotal:) st=$v ;; SwapFree:) sf=$v ;; esac
+    done < $P/meminfo
+    f=0
+    while read -r m1 m2 dn r1 r2 sec r; do [ "$dn" = nanda ] && f=$sec; done < $P/diskstats
+    pf=0
+    while read -r k v; do [ "$k" = pgmajfault ] && pf=$v; done < $P/vmstat
+    m="free $((a / 1024)).$((a % 1024 * 10 / 1024)) MB  swap $(((st - sf) / 1024))/$((st / 1024)) MB"
+    f="$((f / 2048)) MB read"
+    x=$($B dmesg | $B awk '/Out of memory|oom-kill/ { o++ } !/nano7-buttons|nano7 status/ { l = $0 }
+        END { sub(/^\[[^]]*\] */, "", l); printf "%d|%s", o, substr(l, 1, 40) }')
+    oom=${x%%|*}; last=${x#*|}
+    if [ $home = 0 ] && [ -e $P/1/root/dev/.nano7-booted ]; then home=$t; fi
+    tp=$(top $((t - tl))); tl=$t
+    if [ $home != 0 ]; then
+        l1="$S: HOME at $home s (now $t s)"
+        # 15 s after home the lines leave the screen; the kernel log (and the
+        # USB log) still gets one every 30 s until the end, so a freeze shows
+        # when it came and what was busy before it (kit-12: the lines stopped
+        # 18 s after home and the 4.0 freeze came 10 minutes later)
+        if [ $((t - home)) -ge 15 ]; then
+            [ $quiet = 0 ] && { echo "" > $ST; quiet=1; }
+            echo "nano7 status: $l1, $m, flash $f, faults $pf, oom $oom, $tp" >&9
+            $B sleep 30
+            read -r t r < $P/uptime; t=$((${t%%.*} - t0))
+            continue
+        fi
+    else
+        l1="$S: $t s  CPU $cpu"
+    fi
+    echo "$l1|$m  oom $oom|flash $f  faults $pf|$tp|$last" > $ST
+    n=$((n + 1))
+    [ $((n % 4)) = 1 ] && echo "nano7 status: $l1, $m, flash $f, faults $pf, oom $oom, $tp" >&9
+    $B sleep 3
+    read -r t r < $P/uptime; t=$((${t%%.*} - t0))
+done
+# no home in time: take the lines away (before, the last ones stayed)
+echo "" > $ST
+echo "nano7 status: $S: no home after $MAX s, status lines off" >&9
+EOS
+    # Android and images that say when they are up (nano-os.name, and they
+    # write /dev/.nano7-booted: the real Sailfish image) keep the lines
+    # until 15 s after home, at most 20 minutes. Any other image never
+    # says, and over its own screen the lines flickered at the bottom every
+    # time it redrew (the first Sailfish tile image, Nemo, on an iPod, 2 Dec):
+    # 60 s for those.
+    SMAX=1200; [ -z "$ANDROID" ] && [ ! -f /lower/nano-os.name ] && SMAX=60
+    ( exec /ram/bin/busybox nice -n -15 /ram/bin/busybox sh /ram/nano-status.sh "$REL" $SMAX ) </dev/null >/dev/null 2>&1 9>/dev/kmsg &
+fi
+# the USB serial console's log, if it was on (an empty file iOS/usblog): the
+# Linux programs that sent it were stopped, so send it from here, from RAM
+# (/ram stays after switch_root; the old root's files do not). The word
+# "shot" from the computer (kit/mac/nano-shot.sh) sends what is on the screen
+# (nano-shot) and then the log again from the start; "log" only the latter.
+if [ -c /dev/ttyGS0 ]; then
+    mkdir -p /ram/dev && mount -t devtmpfs devtmpfs /ram/dev 2>/dev/null
+    cp /bin/nano-shot /ram/nano-shot 2>/dev/null
+    cat > /ram/nano-usb.sh <<'EOS'
+B=/ram/bin/busybox; P=/ram/dev/ttyGS0
+log() { exec $B awk -F';' '/^ / { next } { split($1, h, ","); m = $0; sub(/^[^;]*;/, "", m)
+        printf("[%5d.%06d] %s\r\n", h[3] / 1000000, h[3] % 1000000, m); fflush() }' /ram/dev/kmsg; }
+log >$P 2>/dev/null &
+lp=$!
+while :; do
+    while read -r line; do
+        case "$line" in
+        shot|shot?|log|log?)
+            kill $lp 2>/dev/null
+            wait $lp 2>/dev/null
+            case "$line" in shot*) B=$B $B sh /ram/nano-shot /ram/dev /ram/sys >$P 2>/dev/null ;; esac
+            log >$P 2>/dev/null &
+            lp=$! ;;
+        esac
+    done <$P
+    $B sleep 1
+done
+EOS
+    ( exec /ram/bin/busybox sh /ram/nano-usb.sh ) </dev/null >/dev/null 2>&1 &
+    say "kernel and Android log: USB serial console (and screenshots: shot)"
+fi
+umount /proc /sys 2>/dev/null
+umount -l /dev 2>/dev/null
+exec switch_root /newroot /init

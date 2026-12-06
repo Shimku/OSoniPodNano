@@ -1,0 +1,7 @@
+/build/
+/third_party/
+# NanoEmu writes its start-up snapshot here when run from this folder
+state/
+__pycache__/
+*.pyc
+.DS_Store
