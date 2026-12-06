@@ -49,7 +49,7 @@ Timed on my iPod nano 7G (62 MB of RAM, CPU at 684 MHz):
 | Android 2.3 | about 1 min 45 s | snappy, games play fine |
 | Android 4.0 | 3 to 5 min | usable, lags at times |
 | Android 4.2 | not timed | slow for the first 10 minutes, then usable |
-| Sailfish OS | not timed | very slow, but Settings and Calculator open |
+| Sailfish OS | about 2 min | slow, but Settings and Calculator work |
 | Chat | a few seconds | 2 to 3 tokens a second |
 
 Everything is drawn by the CPU. The nano has a GPU, but iOS drives it through Apple's closed
@@ -63,11 +63,12 @@ emulator, at the nano's 240 x 432 pixels.
 <p>
   <img src="docs/screens/android-2.3-your-apps.png" width="200" alt="Android 2.3 app list with apps from the Android folder">
   <img src="docs/screens/android-4.0-frozen-bubble.png" width="200" alt="Frozen Bubble on Android 4.0">
+  <img src="docs/screens/android-2.3-blockinger.png" width="200" alt="Blockinger on Android 2.3">
 </p>
 
 Copy any `.apk` into the iPod's `Android/apps` folder in Disk Mode. It shows up the next time
 Android starts, in every version it runs on. Old versions need old builds, and F-Droid's archive
-keeps those. The kit comes with Frozen Bubble, Replica Island and OpenSudoku.
+keeps those. The kit comes with Frozen Bubble, OpenSudoku and Blockinger.
 
 ## Sailfish OS, Chat and Linux
 
@@ -132,7 +133,7 @@ fixes in `emu/` so it behaves like the real iPod.
 - The Android Open Source Project, Jolla and the Sailfish OS and Mer projects, Linux, BusyBox,
   musl, Mesa and Qt.
 - TheREZOR: TinyTalk 2 (CC BY-NC-SA 4.0), Chat's model.
-- The authors of Frozen Bubble, Replica Island and OpenSudoku, via F-Droid.
+- The authors of Frozen Bubble, OpenSudoku and Blockinger, via F-Droid.
 
 ## Licence
 

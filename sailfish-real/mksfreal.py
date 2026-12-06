@@ -218,8 +218,20 @@ def png_scaled(data, f):
         R.append([x * y_ for x, y_ in zip(r, a)]); G.append([x * y_ for x, y_ in zip(g, a)])
         B.append([x * y_ for x, y_ in zip(b_, a)]); A.append(a)
     wx, wy = _weights(w, nw), _weights(h, nh)
+    # plain additions in a fixed order, not sum(): Python 3.12's sum() adds
+    # floats with a correction term, so 3.9 and 3.12 rounded a few pixels
+    # differently and the image differed between Macs (kit-14, 6 Dec)
     def across(rows):
-        return [[sum(row[j] * s for j, s in taps) for taps in wx] for row in rows]
+        out = []
+        for row in rows:
+            ln = []
+            for taps in wx:
+                acc = 0.0
+                for j, s in taps:
+                    acc += row[j] * s
+                ln.append(acc)
+            out.append(ln)
+        return out
     def down(rows):
         out = []
         for taps in wy:

@@ -1,4 +1,4 @@
-OSoniPodNano: Android images (android-images-8)
+OSoniPodNano: Android images (android-images-9)
 ===============================================
 
 Builds Android 1.6, 2.2, 2.3, 4.0 and 4.2.2 on your Mac and copies them to
@@ -14,7 +14,7 @@ already have are used if their SHA-1 matches: it looks in ~/nano7-tests,
 
 1. TOOLS (once)
 
-    cd ~/nano7-tests/android-images-8
+    cd ~/nano7-tests/android-images-9
     sh mac/make-android-images.sh --tools          (ends with ANDROID_TOOLS_OK)
 
 If it says something is missing: sh mac/make-android-images.sh
@@ -30,9 +30,9 @@ files differently; both builds were tested.
 Name fewer versions to build fewer; with none it builds 1.6, 2.2, 2.3 and
 4.0. It ends with ANDROID_IMAGES_OK and says for each image whether it is
 the same file as the tested build. It also downloads six apps from
-F-Droid, each checked against F-Droid's SHA-256: Frozen Bubble, Replica
-Island and OpenSudoku for the iPod, and Notepad, Arity and Blockinger into
-more-apps/ in case you want them.
+F-Droid, each checked against F-Droid's SHA-256: Frozen Bubble, OpenSudoku
+and Blockinger (2.2 and up) for the iPod, and Notepad, Arity and Replica
+Island into more-apps/ in case you want them.
 
 
 3. COPY (iPod in Disk Mode)
@@ -44,7 +44,7 @@ more-apps/ in case you want them.
     diskutil eject /Volumes/IPOD
 
 Each image it replaces is saved on the Mac first, in
-~/nano7-tests/ipod-originals/android-images-8/. Images it didn't build and
+~/nano7-tests/ipod-originals/android-images-9/. Images it didn't build and
 your own apps are left alone. To take it off again:
 
     sh copy-android-images.sh --undo

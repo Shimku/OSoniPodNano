@@ -21,9 +21,9 @@
 # command line tools: xcode-select --install). Plus the Mac's own python3
 # (3.9 or later) and curl.
 # Apps: six open-source apps from F-Droid's archive (checked by SHA-256)
-# are downloaded too: Frozen Bubble, Replica Island and OpenSudoku into
+# are downloaded too: Frozen Bubble, OpenSudoku and Blockinger into
 # images/iPod/Android/apps/ (the copy step puts them in the iPod's
-# Android/apps folder), Notepad, Arity and Blockinger into more-apps/ here. On the iPod, Android/apps is yours: drag any .apk into it
+# Android/apps folder), Notepad, Arity and Replica Island into more-apps/ here. On the iPod, Android/apps is yours: drag any .apk into it
 # in Finder (Disk Mode) to add an app, delete one to remove it.
 # Writes only inside this folder: downloads in dl/, the images in
 # images/iPod/Android/, their check numbers in images/BUILT-SHA256SUMS.txt,

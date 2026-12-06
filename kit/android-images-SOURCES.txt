@@ -21,7 +21,7 @@ Not in this folder, downloaded on the Mac by mac/make-android-images.sh:
 - Open-source apps from F-Droid's archive (https://f-droid.org/archive/),
   each checked against the SHA-256 in F-Droid's own index, downloaded on
   the Mac by make-android-images.sh (mkandroid.py --get-apps, EXTRA_APKS):
-  Frozen Bubble, Replica Island and OpenSudoku into images/iPod/Android/apps/
+  Frozen Bubble, OpenSudoku and Blockinger into images/iPod/Android/apps/
   (the copy step puts them in the iPod's Android/apps folder), the others
   into more-apps/. They are
   not inside the images. Their licences and sources (from F-Droid's

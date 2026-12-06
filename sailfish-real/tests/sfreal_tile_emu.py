@@ -260,8 +260,11 @@ try:
         # screen's frame times while a person moves it: the app grid pulled up
         # and pushed down again, twice, and a swipe each way across home. Qt
         # prints a line per frame drawn ("Frame rendered with 'threaded'
-        # renderloop in N ms, sync, render, swap"); times are the emulator's
-        frame = re.compile(r"Frame rendered with '(\w+)' renderloop in (\d+)ms, (?:polish=\d+, )?sync=(\d+), render=(\d+), swap=(\d+)")
+        # renderloop in N ms, sync, render, swap"); times are the emulator's.
+        # The 'basic' loop (QSG_RENDER_LOOP=basic) prints "polish, sync,
+        # render, swap, frameDelta" and its total and swap are garbled
+        # (negative), so for it the frame's time is frameDelta.
+        frame = re.compile(r"Frame rendered with '(\w+)' renderloop in (-?\d+)ms, (?:polish=\d+, )?sync=(\d+), render=(\d+), swap=(-?\d+)(?:, frameDelta=(\d+))?")
         at = len(e.text()); t0 = e.t()
         for _ in range(2):
             e.pswipe(120, 425, 120, 150, n=12); time.sleep(8)
@@ -269,7 +272,8 @@ try:
         e.pswipe(230, 250, 10, 250, n=12); time.sleep(8)
         e.pswipe(10, 250, 230, 250, n=12); time.sleep(8)
         e.shot("03b-after-frames")
-        fr = [tuple(int(x) for x in m.groups()[1:]) for m in frame.finditer(e.text()[at:])]
+        fr = [(int(m.group(6)) if m.group(6) else int(m.group(2)), int(m.group(3)), int(m.group(4)))
+              for m in frame.finditer(e.text()[at:])]
         span = e.t() - t0
         if fr:
             tot = sorted(f[0] for f in fr); ren = sorted(f[2] for f in fr)

@@ -1,4 +1,4 @@
-OSoniPodNano: Sailfish OS (sfos-real-extra-11)
+OSoniPodNano: Sailfish OS (sfos-real-extra-12)
 ==============================================
 
 Builds Jolla's Sailfish OS 1.1.6.27 (2015) on your Mac and copies it to
@@ -23,10 +23,10 @@ only holds our scripts and small open parts, with their source in src/.
 
 1. TOOLS (once)
 
-    cd ~/nano7-tests/sfos-real-extra-11
+    cd ~/nano7-tests/sfos-real-extra-12
     sh mac/make-sfos-real-image.sh --tools         (ends with SFOS_REAL_TOOLS_OK)
 
-It uses the mksquashfs that android-images-8's --tools found or built, or
+It uses the mksquashfs that android-images-9's --tools found or built, or
 run sh mac/make-sfos-real-image.sh --build-tools, or with Homebrew,
 brew install squashfs.
 

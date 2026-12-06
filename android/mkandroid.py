@@ -107,7 +107,11 @@ EXTRA_APKS = {
     "Blockinger": ("https://f-droid.org/archive/org.blockinger.game_14.apk",
                    "0c51e2255401eeb16ada6ea4eaa8aec1c2b715a789b12a004355a3812fe1c111", "2.2"),       # GPL-3.0+
 }
-DEFAULT_APPS = {"FrozenBubble", "ReplicaIsland", "OpenSudoku"}
+# Blockinger instead of Replica Island since kit-15: nothing an app saves
+# lasts on the iPod, and Replica Island's long intro and level progress
+# start over at every start (his call, 6 Dec); Blockinger stays upright
+# and needs 2.2 or later (1.6 leaves it out, NanoEmu, 6 Dec)
+DEFAULT_APPS = {"FrozenBubble", "OpenSudoku", "Blockinger"}
 
 # The home screen of each release (see nano-launcher.sql in main): the
 # launcher's database version (read from a database the launcher made itself,

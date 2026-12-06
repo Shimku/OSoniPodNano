@@ -616,6 +616,12 @@ try:
         time.sleep(40)
         e.shot("14-rotation-app")
         r_app = rotation()
+        # --app-taps "X,Y;X,Y": taps in the app (Android's upright 240 x 432
+        # view), a screenshot 20 s after each (shots/14-rotation-tap-N.png)
+        for k, xy in enumerate(t for t in opt("--app-taps", "").split(";") if t):
+            e.ptap(*(int(v) for v in xy.split(",")))
+            time.sleep(20)
+            e.shot("14-rotation-tap-%d" % k)
         e.key("home")
         time.sleep(20)
         e.shot("14-rotation-home")
