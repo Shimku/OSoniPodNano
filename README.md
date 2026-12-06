@@ -133,9 +133,13 @@ fixes in `emu/` so it behaves like the real iPod.
 - The Android Open Source Project, Jolla and the Sailfish OS and Mer projects, Linux, BusyBox,
   musl, Mesa and Qt.
 - TheREZOR: TinyTalk 2 (CC BY-NC-SA 4.0), Chat's model.
+- WollyMonjac: Tiny 2.1 (MIT), Chat's small built-in model.
+- Andrej Karpathy: llama2.c and the stories260K model (MIT).
 - The authors of Frozen Bubble, OpenSudoku and Blockinger, via F-Droid.
 
 ## Licence
 
-Most files are MIT. Anything built into the Linux kernel is GPL-2.0. Each file names its licence;
-see [LICENSE](LICENSE).
+Each source file names its licence on an SPDX-License-Identifier line: MIT ([LICENSE](LICENSE)),
+GPL-2.0 (the kernel drivers and everything else built into the Linux kernel or derived from GPL
+programs) or GPL-3.0 (the ScummVM backend). The GPL texts are in [LICENSES](LICENSES). Files
+without such a line are MIT. `vendor/iOSOniPodNano/` keeps nfzerox's MIT licence.

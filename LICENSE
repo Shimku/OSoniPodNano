@@ -1,9 +1,3 @@
-Each source file names its licence on an SPDX-License-Identifier line:
-MIT, GPL-2.0 (the kernel drivers and everything else built into the Linux
-kernel or derived from GPL programs) or GPL-3.0 (the ScummVM backend).
-The licence texts are in LICENSES/. Files without such a line are under
-the MIT licence below. vendor/iOSOniPodNano/ keeps nfzerox's MIT licence.
-
 MIT License
 
 Copyright (c) 2026 Nikita Shimkus

@@ -1,0 +1,28 @@
+What is in this kit, and its licences
+=====================================
+
+Licence texts are in LICENSES/. The source code is at
+https://github.com/Shimku/OSoniPodNano, together with the exact upstream
+versions it downloads (pinned by SHA-256 in its Makefile); BUILDING.md
+there says how to build everything below.
+
+iPod/iOS/linux.bin, the Linux the tiles start, is built from:
+- Linux 6.18.65 (kernel.org) with OSoniPodNano's drivers and changes:
+  GPL-2.0 (GPL-2.0.txt).
+- BusyBox 1.37.0 (busybox.net): GPL-2.0 (GPL-2.0.txt).
+- musl 1.2.5 (musl.libc.org): MIT (musl-COPYRIGHT.txt).
+- Tiny 2.1 by WollyMonjac (github.com/WollyMonjac/Tiny-2.1), Chat's small
+  built-in model: MIT (Tiny-2.1-LICENSE.txt). Its network was trained
+  partly on data from mledoze/countries, which is made available under
+  the ODbL 1.0, and from Periodic-Table-JSON (CC BY-SA 3.0).
+- stories260K, a TinyStories model by Andrej Karpathy
+  (huggingface.co/karpathy/tinyllamas): MIT (llama2.c-LICENSE.txt).
+- Tiny LLM from nano7kit, whose model maths follow Andrej Karpathy's
+  llama2.c: MIT (OSoniPodNano-LICENSE.txt, llama2.c-LICENSE.txt).
+- OSoniPodNano's own programs: MIT (OSoniPodNano-LICENSE.txt).
+
+iPod/Apps/*.nanoapp, the tiles, are NanoApps apps: MIT
+(NanoApps-LICENSE.txt, iOSOniPodNano-LICENSE.txt for the iOS tile).
+
+iPod/Apps/Data/TinyTalk/TINYTALK2.BIN, Chat's model, is TinyTalk 2 by
+TheREZOR: CC BY-NC-SA 4.0 (README.txt next to it).
