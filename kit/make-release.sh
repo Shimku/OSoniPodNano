@@ -26,6 +26,11 @@ if grep -rnE '/Users/|/workspace/|/home/' "$K/START-HERE.txt" "$K/$TILES" "$K/$A
 	--include='*.txt' --include='*.sh' --include='*.py' | grep -v -e LICENSE -e '/home/nemo'; then
 	echo "a personal path in the kit"; exit 1
 fi
-(cd "$K" && COPYFILE_DISABLE=1 tar -cf "$NAME.tar" START-HERE.txt "$TILES" "$AND" "$SFOS")
+# owner root in the tar, not the login name of the Mac that made it, and
+# no extended attributes (a Mac tags files with its own, some from
+# security software, which have no place in a public download)
+if tar --version 2>/dev/null | grep -q bsdtar; then own="--uid 0 --gid 0 --uname root --gname root --no-xattrs --no-acls --no-fflags --no-mac-metadata"
+else own="--owner=0 --group=0 --numeric-owner --no-xattrs --no-acls"; fi
+(cd "$K" && COPYFILE_DISABLE=1 tar $own -cf "$NAME.tar" START-HERE.txt "$TILES" "$AND" "$SFOS")
 rm -f "$K/START-HERE.txt"
 (cd "$K" && sha256 "$NAME.tar" > "$NAME.tar.sha256" && ls -l "$NAME.tar" && cat "$NAME.tar.sha256")
