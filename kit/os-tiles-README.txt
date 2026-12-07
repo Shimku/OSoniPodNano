@@ -28,10 +28,10 @@ comes along, as every tile starts it, and Chat's model (19 MB) comes only
 with chat. Run it again later with others to add them; what it copied
 before stays as it is.
 
---check only looks (--check --only chat looks at Chat's files only). The copy checks every file against SHA256SUMS.txt,
-saves each file it replaces in ~/nano7-tests/ipod-originals/os-tiles-13/
-and reads every copy back. Your iOS app, if you have one, is left as it
-is.
+--check only looks (--check --only chat looks at Chat's files only).
+The copy checks every file against SHA256SUMS.txt, saves each file it
+replaces in ~/nano7-tests/ipod-originals/os-tiles-13/ and reads every
+copy back. Your iOS app, if you have one, is left as it is.
 
 To take it off again:
 
