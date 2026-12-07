@@ -446,47 +446,6 @@ llm110-ppl: $(OUT)/tinyllm-emb4/tllm.c
 	  $(OUT)/llm110-ppl/tllm_ppl ppl $$f $(TINYSTORIES) $(PPL_STORIES) & done; wait
 	rm -f $(OUT)/llm110-ppl/*.bin
 
-# The Linux part of the Sunday kit (kit/README.md): linux.bin and the 4-bit
-# 42M Tiny LLM model (tinyllamas, MIT) in the iPod's folder layout under
-# $(KIT)/iPod, their licence texts, and the copy script. The iOS app and
-# nanort.bin come from their own branches. Models are never kept in this
-# repository.
-KIT ?= $(OUT)/sunday-kit
-kit: $(OUT)/linux-nano7.bin
-	test -f $(TLLM_MODELS)/tllm42M.bin || { echo "TLLM_MODELS needs tllm42M.bin"; exit 1; }
-	mkdir -p $(KIT)/iPod/iOS $(KIT)/iPod/Apps/Data/TinyLLM $(KIT)/LICENSES
-	cp $(OUT)/linux-nano7.bin $(KIT)/iPod/iOS/linux.bin
-	python3 tools/emb4.py $(TLLM_MODELS)/tllm42M.bin $(KIT)/iPod/Apps/Data/TinyLLM/tllm42M-4bit.bin
-	cp kit/LICENSE-models.txt kit/SOURCES.txt $(KIT)/LICENSES/
-	cp kit/copy-to-ipod.sh $(KIT)/
-
-# Test of kit/copy-to-ipod.sh on a stand-in iPod folder (seconds)
-kit-test:
-	sh tests/kit_copy_test.sh kit/copy-to-ipod.sh $(OUT)/kit-test
-
-# The optional extras in one folder with one copy step (kit/copy-extras.sh):
-# EXTRAS_FROM holds sunday-all and the separate extra folders made before
-# (usb-serial-extra, rockbox-extra, bt-extra, quake-extra, scummvm-extra).
-EXTRAS ?= $(OUT)/extras-all
-extras:
-	test -n "$(EXTRAS_FROM)" || { echo "EXTRAS_FROM=folder with sunday-all and the extra folders"; exit 1; }
-	sh kit/make-extras-all.sh $(EXTRAS_FROM) $(EXTRAS)
-
-# The 110M Chat model streamed from flash as one optional extra folder
-# (kit/llm110-README.txt): this linux.bin and the all-4-bit 110M file.
-# EXTRAS_ALL is the extras-all folder (its licences come along).
-LLM110_EXTRA ?= $(OUT)/llm110-extra
-llm110-extra: $(OUT)/linux-nano7.bin
-	test -n "$(EXTRAS_ALL)" || { echo "EXTRAS_ALL=the extras-all folder"; exit 1; }
-	sh kit/make-llm110-extra.sh $(EXTRAS_ALL) $< $(TLLM_MODELS) $(LLM110_EXTRA)
-
-# Test of kit/copy-extras.sh with kit/copy-to-ipod.sh on a stand-in iPod
-# folder: Sunday kit, extras, undo both, byte for byte (seconds). With
-# EXTRAS_FROM, the real sunday-all and $(EXTRAS) are used.
-extras-test:
-	SHELLS="$(or $(SHELLS),sh)" sh tests/extras_copy_test.sh $(OUT)/extras-test \
-	  $(if $(EXTRAS_FROM),$(EXTRAS_FROM)/sunday-all $(EXTRAS))
-
 run: $(OUT)/linux-nano7.bin
 	touch $(CTL)
 	NANO7_CTL_FILE=$(CTL) $(QEMU) -M nano7,entry=0x0a000000,cpsr=0xd3 \
@@ -495,5 +454,5 @@ run: $(OUT)/linux-nano7.bin
 clean:
 	rm -rf $(OUT)
 
-.PHONY: kit kit-test extras extras-test usb-test cpufreq-test chat-test chat-speed llm110-test llm110-speed llm110-ppl llm110-extra all run clean dirty test nand-test sound-test launcher-test FORCE_KCHECK
+.PHONY: usb-test cpufreq-test chat-test chat-speed llm110-test llm110-speed llm110-ppl all run clean dirty test nand-test sound-test launcher-test FORCE_KCHECK
 FORCE_KCHECK:

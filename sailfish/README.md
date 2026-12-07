@@ -62,10 +62,7 @@ run it (no SIGILL in any run).
   `mksquashfs - sailfish.sqfs -tar -comp lz4` with fixed times and owners,
   so the same inputs give the same image.
 - `make sailfish-tile`: linux.bin with the Android and Sailfish tiles.
-- `make sfos-extra`: the kit (`kit/make-sfos-extra.sh`); the Mac makes
-  the image with `mac/make-sailfish-image.sh`.
-- `make sfos-copy-test`: `tests/sfos_copy_test.sh` on a stand-in iPod.
 
-Licences: `licenses/` and `kit/sfos-SOURCES.txt`. No Jolla closed part
+Licences: `licenses/`. No Jolla closed part
 and no Debian package is in git: the packages are downloaded at build
 time.

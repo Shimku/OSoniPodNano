@@ -34,7 +34,7 @@ Checks that hold for every release run:
 - GLES 2.0: SurfaceFlinger runs on the software GLES 1.x renderer on every release up to 7.0 boot; only app drawing (hwui) needed it, from 4.0.
 - Flash file unchanged after every run.
 
-## The Android tile (android-extra), usability runs
+## The Android tile, usability runs
 
 `tests/android_tile_emu.py` starts each image from the Linux tile in
 NanoEmu (linux-tile.bin, Bluetooth-off level, 64 MB), presses the iPod
@@ -98,4 +98,4 @@ squashfs, zram, and a 256 KB INET port table). Chat's first start still
 picks the 42M (4-bit table), with 44900 kB available; a second start in
 the same session sees 43528 kB and picks the 15M (the extras'
 linux.bin: 46400 and 45024 kB, 42M both times). The normal linux.bin is
-unchanged; `copy-android.sh --undo` puts it back.
+unchanged.

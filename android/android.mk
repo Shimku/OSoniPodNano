@@ -71,14 +71,14 @@ android-image:
 android-test: android
 	python3 tests/android_emu.py $(REL) $(AOUT) $(QEMU)
 
-# ---- the Linux with the Android tile: android-extra's iOS/linux.bin ----
+# ---- the Linux with the Android tile (tests: tests/android_tile_emu.py) ----
 # Everything of the normal linux.bin ($(OUT)/initramfs.list: launcher,
 # Chat, Music, ...) plus the Android tile (launcher built with
 # -DANDROID_TILE, android/tile/android.c), stage 1 as /bin/android-boot,
 # the sound bridge (android/tile/eacpipe.c) and Android's kernel parts
 # (android.config, no SELinux). PID 1 is android/tile/init, which runs the
 # normal initramfs/init as /init.linux.
-#   make android-tile        -> $(AOUT)/linux-tile.bin (= android-extra/iPod/iOS/linux.bin)
+#   make android-tile        -> $(AOUT)/linux-tile.bin (tests only)
 #                               $(AOUT)/linux-tile-bt.bin (58 MB, test only: Bluetooth-on level)
 #   make android-tile-test REL=2.3 -> tests/android_tile_emu.py
 TOUT    := $(AOUT)/tile
@@ -146,20 +146,7 @@ $(AOUT)/linux-tile-bt.bin: $(OUT)/shim.bin $(TKOUT)/arch/arm/boot/zImage $(AOUT)
 
 android-tile: $(AOUT)/linux-tile.bin $(AOUT)/linux-tile-bt.bin
 
-# the kit (kit/android-README.txt): this linux.bin and the Mac-side image
-# tools; ANDROID_IMAGES_SUMS = sha256 of the images made by mkandroid.py here
-ANDROID_EXTRA ?= $(OUT)/android-extra
-android-extra: $(AOUT)/linux-tile.bin
-	test -n "$(EXTRAS_ALL)" || { echo "EXTRAS_ALL=the extras-all folder"; exit 1; }
-	test -n "$(ANDROID_IMAGES_SUMS)" || { echo "ANDROID_IMAGES_SUMS=sha256 list of iPod/Android/android-*.sqfs"; exit 1; }
-	sh kit/make-android-extra.sh $(EXTRAS_ALL) $< $(ANDROID_IMAGES_SUMS) $(ANDROID_EXTRA)
-
-# Test of kit/copy-android.sh on a stand-in iPod folder with stand-in
-# kits (seconds): refusals, copy, undo back to the extras byte for byte
-android-copy-test:
-	SHELLS="$(or $(SHELLS),sh)" sh tests/android_copy_test.sh $(OUT)/android-copy-test
-
 android-tile-test: android-tile
 	python3 tests/android_tile_emu.py $(REL) $(AOUT) $(QEMU)
 
-.PHONY: android android-image android-test android-tile android-tile-test android-extra android-copy-test
+.PHONY: android android-image android-test android-tile android-tile-test

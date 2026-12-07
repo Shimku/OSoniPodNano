@@ -5,12 +5,11 @@
 # (sailfish/tile/sailfish.c). Sailfish uses Android's PID 1 and stage 1
 # unchanged (android/tile/init, android/rootfs/init): the Sailfish tile
 # writes Sailfish/sailfish.sqfs to /tmp/android.go.
-#   make sailfish-tile   -> $(SOUT)/linux-sailfish.bin (= sfos-extra/iPod/iOS/linux.bin, 62 MB level)
+#   make sailfish-tile   -> $(SOUT)/linux-sailfish.bin (62 MB level, tests only)
 #                           $(SOUT)/linux-sailfish-bt.bin (58 MB level, test only)
 #   make sailfish-image  -> $(SOUT)/sailfish.sqfs (sailfish/mksfos.py: Debian trixie armhf
 #                           packages from debs.lock + nemo-nano.tar.xz, see sailfish/README.md)
 #   make sailfish-test   -> tests/sfos_emu.py in NanoEmu, both memory levels
-#   make sfos-extra      -> the kit (kit/sfos-README.txt)
 SOUT    := $(OUT)/sailfish
 SKOUT   := $(SOUT)/kernel
 SKMAKE  := $(MAKE) -C $(AKSRC) O=$(SKOUT) ARCH=arm CROSS_COMPILE=$(CROSS) -j$(JOBS) \
@@ -70,12 +69,4 @@ sailfish-test: sailfish-tile
 	python3 tests/sfos_emu.py $(SOUT)/sailfish.sqfs $(SOUT)/linux-sailfish.bin $(QEMU) $(SOUT)/test-off --script tests/sfos_home_test.py
 	python3 tests/sfos_emu.py $(SOUT)/sailfish.sqfs $(SOUT)/linux-sailfish-bt.bin $(QEMU) $(SOUT)/test-bt --script tests/sfos_home_test.py
 
-SFOS_EXTRA ?= $(OUT)/sfos-extra
-sfos-extra: $(SOUT)/linux-sailfish.bin
-	test -n "$(EXTRAS_ALL)" || { echo "EXTRAS_ALL=the extras-all folder"; exit 1; }
-	ANDROID_EXTRA=$(ANDROID_EXTRA) sh kit/make-sfos-extra.sh $(EXTRAS_ALL) $< $(SOUT) $(SFOS_EXTRA)
-
-sfos-copy-test:
-	SHELLS="$(or $(SHELLS),sh)" sh tests/sfos_copy_test.sh $(OUT)/sfos-copy-test
-
-.PHONY: sailfish-tile sailfish-image sailfish-test sfos-extra sfos-copy-test
+.PHONY: sailfish-tile sailfish-image sailfish-test
