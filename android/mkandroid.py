@@ -497,8 +497,43 @@ ART_PROPS = {
 }
 
 
+# Speed and memory (measured in NanoEmu at the iPod's speed, 7 Dec; real
+# start time follows both the emulated time and the flash read):
+#   pkgxml   Android's package list ready-made (see pkgxml.py) and apps that
+#            only start to sit in the background switched off (OFF below)
+#   vm       swap read back one page at a time (page-cluster 0, for zram)
+#   heap     Dalvik keeps less free heap per process (4.1+ honour it)
+#   svc      4.4's location and telephony services off
+#   lean44   4.4 without apps the nano cannot use (SdkSetup, certificate
+#            installer, PAC proxy, file-picker storage, fused location,
+#            hardware keyboard layouts)
+#   anim0    window, transition and animator animations off (4.x)
+#   trimpre  4.4's zygote no longer preloads the network and encryption stack
+# NANO_PERF=name,name... (or "none") replaces the list, for tests.
+DEFAULT_PERF = {"1.6": {"pkgxml", "vm"}, "2.2": {"pkgxml", "vm"}, "2.3": {"pkgxml", "vm"},
+                "4.0": {"pkgxml", "vm", "heap", "anim0"}, "4.2": {"pkgxml", "vm", "heap", "anim0"},
+                "4.4": {"pkgxml", "vm", "heap", "svc", "lean44", "anim0", "trimpre"}}
+PERF = set()
+
+
+def perf_for(rel):
+    e = os.environ.get("NANO_PERF")
+    if e is not None:
+        return {x for x in e.split(",") if x and x != "none"}
+    return set(DEFAULT_PERF.get(rel, ()))
+
+
 def set_props(path, notes, rel=""):
     props = dict(PROPS, **(ART_PROPS if rel >= "5" else {}))
+    if "heap" in PERF:
+        # Dalvik keeps less free heap in each process (low-RAM advice, 4.1+)
+        props.update({"dalvik.vm.heaptargetutilization": "0.75", "dalvik.vm.heapminfree": "512k",
+                      "dalvik.vm.heapmaxfree": "2m"})
+    if "svc" in PERF and "4.4" <= rel < "5":
+        # 4.4's SystemServer switches: no location or telephony services
+        # (config.disable_network too broke SystemUI, Settings and Browser:
+        # "missing IConnectivityManager", NanoEmu, 7 Dec)
+        props.update({"config.disable_location": "true", "config.disable_telephony": "true"})
     if rel >= "4" and ("--lean" in sys.argv or rel in ("4.0", "4.2", "4.4")):
         # Launcher2 shows no first-run hints ("clings") in a test harness:
         # in run 00:15 they covered the home screen and slowed it down
@@ -532,6 +567,8 @@ def main():
         dl = sys.argv[sys.argv.index("--dl") + 1] if "--dl" in sys.argv else "dl"
         return get_apps(os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3]), dl)
     rel, out = sys.argv[1], os.path.abspath(sys.argv[2])
+    global PERF
+    PERF = perf_for(rel)
     dl = sys.argv[sys.argv.index("--dl") + 1] if "--dl" in sys.argv else os.path.join(out, "dl")
     keep_apps = "--keep-apps" in sys.argv
     keep_names = {sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--keep" and i + 1 < len(sys.argv)}
@@ -550,7 +587,8 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
     root = os.path.join(work, "root")
     os.makedirs(root)
-    notes = ["%s from %s (sha1 %s)" % (label, os.path.basename(url), sha1)]
+    notes = ["%s from %s (sha1 %s)" % (label, os.path.basename(url), sha1),
+             "speed and memory settings: " + (", ".join(sorted(PERF)) or "none")]
     meta = {}
     with zipfile.ZipFile(z) as zf:
         for n in ("ramdisk.img", "system.img"):
@@ -638,6 +676,33 @@ def main():
     # hardware drawing die in HardwareRenderer; every process draws in software
     if "4" <= rel < "5":
         dexpatch("framework", ["Landroid/view/GLES20Canvas;"], "isAvailable", 0)
+    # trimpre (4.4): the zygote no longer preloads the
+    # network and encryption stack (HTTPS, certificates, Apache HTTP, NFC,
+    # WebKit glue: about a quarter of the list); the few processes that need
+    # one of these classes load it themselves. The jar's classes.dex entry
+    # stays byte for byte (the .odex checks its CRC and time).
+    if "trimpre" in PERF:
+        fj = os.path.join(sysdir, "framework", "framework.jar")
+        TRIM = ("com.android.org.bouncycastle.", "com.android.org.conscrypt.", "org.apache.harmony.security.",
+                "org.apache.http.", "android.net.http.", "javax.net.ssl.", "android.nfc.", "android.webkit.",
+                "org.ccil.cowan.", "com.android.okhttp.", "android.media.videoeditor.")
+        if os.path.exists(fj):
+            with zipfile.ZipFile(fj) as z:
+                items = [(i, z.read(i.filename)) for i in z.infolist()]
+            n0 = n1 = 0
+            zout = []
+            for i, data in items:
+                if i.filename == "preloaded-classes":
+                    lines = data.decode().splitlines()
+                    keep = [l for l in lines if l.startswith("#") or not l.strip() or not l.strip().startswith(TRIM)]
+                    n0, n1 = sum(1 for l in lines if l.strip() and not l.startswith("#")), sum(1 for l in keep if l.strip() and not l.startswith("#"))
+                    data = ("\n".join(keep) + "\n").encode()
+                zout.append((i, data))
+            if n0:
+                with zipfile.ZipFile(fj, "w") as z:
+                    for i, data in zout:
+                        z.writestr(i, data)
+                notes.append("framework.jar preloaded-classes: %d -> %d (network and encryption classes no longer preloaded)" % (n0, n1))
     # Home: Android ignores Home until the lock screen's monitor believes the
     # device is set up (device_provisioned). It reads the flag once and then
     # waits to be told of a change; when SdkSetup writes it at the first start,
@@ -751,6 +816,47 @@ def main():
         with open(os.path.join(root, "init.rc"), "a") as f:
             f.write("\non post-fs-data\n    chmod 0777 /data/dalvik-cache\n")
         notes.append("init.rc: /data/dalvik-cache writable by apps (the iPod's own apps)")
+    # vm: kernel memory settings from Android's own
+    # init.rc, after the stage-1 init's (linux.bin stays the same)
+    vm = []
+    if "vm" in PERF:
+        vm.append("write /proc/sys/vm/page-cluster 0")       # swap in one page at a time (zram)
+    # (tried and left out, NanoEmu 7 Dec: swappiness 200 kept kswapd busy with
+    # 35 MB free and faults ten times higher; config.disable_network broke
+    # SystemUI; skipping the zygote's preloaded resources crash-looped 4.4;
+    # no Keyguard app broke Home; Dalvik's JIT and the keyboard on 4.4 cost
+    # more memory than they gave)
+    # anim0 (4.x): window, transition and animator
+    # animations off (0) or at half length, set through the window manager
+    # as soon as it is up (its binder call's number read from the image)
+    if "anim0" in PERF or "anim5" in PERF:
+        import dexconst
+        code = None
+        for f in ("framework.odex", "framework.jar"):
+            fp = os.path.join(sysdir, "framework", f)
+            try:
+                c = dexconst.constants(fp, "Landroid/view/IWindowManager$Stub;") if os.path.exists(fp) else None
+            except Exception:
+                c = None
+            if c and c.get("TRANSACTION_setAnimationScale"):
+                code = c["TRANSACTION_setAnimationScale"]
+                break
+        if code is None:
+            sys.exit("no IWindowManager.setAnimationScale in the framework")
+        bits = 0 if "anim0" in PERF else 0x3f000000          # float 0.0 or 0.5
+        which = (0, 1, 2) if rel >= "4.1" else (0, 1)
+        # started when Android reports its boot complete (no polling while it starts)
+        open(os.path.join(sysdir, "etc", "nano-anim.sh"), "w").write(
+            "".join("/system/bin/service call window %d i32 %d i32 %d >/dev/null 2>&1\n" % (code, w, bits) for w in which)
+            + "log -p i -t nano7 \"animations: scale %s\"\n" % ("0" if bits == 0 else "0.5"))
+        with open(os.path.join(root, "init.rc"), "a") as f:
+            f.write("\nservice nanoanim /nano/busybox sh /system/etc/nano-anim.sh\n    oneshot\n    disabled\n\n"
+                    "on property:sys.boot_completed=1\n    start nanoanim\n")
+        notes.append("init.rc: animations scale %s (IWindowManager call %d)" % ("0" if bits == 0 else "0.5", code))
+    if vm:
+        with open(os.path.join(root, "init.rc"), "a") as f:
+            f.write("\non boot\n" + "".join("    %s\n" % c for c in vm))
+        notes.append("init.rc: " + "; ".join(vm))
         version, items = HOME_SCREEN[rel]
         sql = ["PRAGMA user_version=%d;" % version, "CREATE TABLE android_metadata (locale TEXT);",
                "INSERT INTO android_metadata VALUES('en_US');", LAUNCHER_FAVORITES + ";"]
@@ -839,6 +945,12 @@ def main():
                 # the stage-1 init deals with; NanoEmu, 4 Dec). Without it Home did nothing in 1.6
                 # (also on the iPod, 4 Dec)
                 # --keep NAME (repeatable, for trying things): keep that app whatever the rules say
+                # lean44: 4.4 without apps the nano cannot use:
+                # SdkSetup (switched off at start anyway), the certificate installer,
+                # the proxy (PAC) handler, the storage provider for the file picker,
+                # fused location (location is off) and hardware keyboard layouts
+                drop = drop or ("lean44" in PERF and rel >= "4.4" and base in (
+                    "SdkSetup", "CertInstaller", "ProxyHandler", "ExternalStorageProvider", "FusedLocation", "InputDevices"))
                 drop = drop and base not in keep_names
                 if drop or (base not in KEEP_APPS and base not in keep_names
                             and not (rel in ("2.1", "2.2", "2.3") and base == "ContactsProvider" and not lean)):
@@ -849,6 +961,68 @@ def main():
                     kept.append(sub + "/" + base)
         notes.append("apps left out: " + " ".join(gone))
         notes.append("apps kept: " + " ".join(kept))
+    # pkgxml: Android's package list ready-made in
+    # /data/system before the package manager starts (android/pkgxml.py,
+    # made here from the image's own APKs), so it does not re-verify every
+    # system app's signature at each start. With it, the per-user list
+    # switches off what only starts to sit in the background (Music's media
+    # button receiver, Clock's alarm setup and widget, the Settings widget,
+    # CryptKeeper; 4.4: SdkSetup, with the window policy taking the device
+    # as set up). Opening the apps works as before.
+    OFF = {"1.6": [("com.android.alarmclock", "com.android.alarmclock.AlarmInitReceiver"),
+                   ("com.android.providers.downloads", "com.android.providers.downloads.DownloadReceiver"),
+                   ("com.android.settings", "com.android.settings.widget.SettingsAppWidgetProvider")],
+           "2.2": [("com.android.providers.contacts", "com.android.providers.contacts.ContactsUpgradeReceiver"),
+                   ("com.android.alarmclock", "com.android.alarmclock.AlarmInitReceiver")],
+           "2.3": [("com.android.providers.contacts", "com.android.providers.contacts.ContactsUpgradeReceiver"),
+                   ("com.android.deskclock", "com.android.deskclock.AlarmInitReceiver")],
+           # 4.0 and 4.2 keep CryptKeeper (Settings' first home activity): with
+           # it off, SdkSetup was the first home and 4.0 never started its
+           # launcher after SdkSetup switched itself off (NanoEmu, 7 Dec).
+           # 4.2's location service insists on the fused provider (switched
+           # off, system_server died), so that stays too.
+           "4.0": [("com.android.deskclock", "com.android.deskclock.AlarmInitReceiver")],
+           "4.2": [("com.android.music", "com.android.music.MediaButtonIntentReceiver"),
+                   ("com.android.deskclock", "com.android.deskclock.AlarmInitReceiver")],
+           "4.4": [("com.android.settings", "com.android.settings.CryptKeeper"),
+                   ("com.android.settings", "com.android.settings.widget.SettingsAppWidgetProvider"),
+                   ("com.android.music", "com.android.music.MediaButtonIntentReceiver"),
+                   ("com.android.deskclock", "com.android.deskclock.AlarmInitReceiver"),
+                   ("com.android.deskclock", "com.android.alarmclock.AnalogAppWidgetProvider"),
+                   ("com.android.sdksetup", "com.android.sdksetup.DefaultActivity")]}
+    if "pkgxml" in PERF:
+        import pkgxml
+        api = {"1.6": 4, "2.2": 8, "2.3": 10, "4.0": 15, "4.2": 17, "4.4": 19}.get(rel)
+        xml, restr = pkgxml.packages_xml(sysdir, api, 1262304000, OFF.get(rel, [])) if api else (None, None)
+        if xml and api >= 17:
+            # 4.2 and up: /data is a tmpfs of its own (stage 1), init copies the lists in
+            nd = os.path.join(sysdir, "etc", "nano-data")
+            os.makedirs(nd, exist_ok=True)
+            open(os.path.join(nd, "packages.xml"), "w").write(xml)
+            open(os.path.join(nd, "package-restrictions.xml"), "w").write(restr)
+            with open(os.path.join(root, "init.rc"), "a") as f:
+                f.write("\non post-fs-data\n"
+                        "    mkdir /data/system 0775 system system\n"
+                        "    mkdir /data/system/users 0775 system system\n"
+                        "    mkdir /data/system/users/0 0700 system system\n"
+                        "    copy /system/etc/nano-data/packages.xml /data/system/packages.xml\n"
+                        "    chown system system /data/system/packages.xml\n"
+                        "    chmod 0660 /data/system/packages.xml\n"
+                        "    copy /system/etc/nano-data/package-restrictions.xml /data/system/users/0/package-restrictions.xml\n"
+                        "    chown system system /data/system/users/0/package-restrictions.xml\n"
+                        "    chmod 0660 /data/system/users/0/package-restrictions.xml\n")
+        elif xml:
+            # 2.2 to 4.0: /data is part of the root overlay, so the list goes
+            # into the image itself (the disabled components inside it)
+            os.makedirs(os.path.join(root, "data", "system"), exist_ok=True)
+            open(os.path.join(root, "data", "system", "packages.xml"), "w").write(xml)
+            meta["data/system"] = (0o775, 1000, 1000)
+            meta["data/system/packages.xml"] = (0o660, 1000, 1000)
+        if xml:
+            notes.append("ready-made /data/system/packages.xml (%d system apps), %d components off at start: %s"
+                         % (xml.count("<package "), len(OFF.get(rel, [])), ", ".join(c.split(".")[-1] for _, c in OFF.get(rel, []))))
+            if any(pk == "com.android.sdksetup" for pk, _ in OFF.get(rel, [])) and "4.4" <= rel < "5":
+                dexpatch("android.policy", ["Lcom/android/internal/policy/impl/PhoneWindowManager;"], "isDeviceProvisioned", 1)
     for d in ("data", "cache", "mnt", "sdcard", "acct", "config"):
         if not os.path.lexists(os.path.join(root, d)):
             os.makedirs(os.path.join(root, d))

@@ -21,7 +21,7 @@ sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else sh
 [ ! -e "$OUT" ] || { echo "$OUT exists; pick a new folder"; exit 1; }
 mkdir -p "$OUT/mac/files" "$OUT/LICENSES"
 cp "$HERE/copy-android-images.sh" "$OUT/"
-cp "$A/mac/make-android-images.sh" "$A/mkandroid.py" "$A/dexpatch.py" "$OUT/mac/"
+cp "$A/mac/make-android-images.sh" "$A/mkandroid.py" "$A/dexpatch.py" "$A/dexconst.py" "$A/pkgxml.py" "$OUT/mac/"
 cp "$A/files/iPod_nano_buttons.kl" "$A/files/iPod_nano_touch_screen.idc" "$OUT/mac/files/"
 for d in "$IMGS" ${IMGS2:+"$IMGS2"}; do
 	( cd "$d" && for r in 1.6 2.2 2.3 4.0 4.2 4.4; do

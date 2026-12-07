@@ -83,6 +83,15 @@ WHAT'S CHANGED FROM GOOGLE'S IMAGES
   no motion sensor).
 - No "isn't responding" boxes: Android no longer stops or restarts apps
   for being slow, which on the iPod is all of them.
+- Faster starts: on the iPod every start is a first start (nothing is
+  saved), so Android re-checked every built-in app's signature each time.
+  The image now brings Android's package list ready-made, made on your
+  Mac from the image's own apps. Apps that only started to sit in the
+  background (the alarm setup, Music's media button receiver, widgets)
+  stay off until you open them.
+- 4.x: no window animations (at the nano's frame rate they only stutter);
+  Settings, Developer options puts them back until the next start.
+- 4.4 leaves out location, telephony and apps the nano cannot use.
 - 4.0, 4.2 and 4.4 don't flash red borders (they are developer builds).
 - 4.4's image has no stagefright, so a small stand-in plays the "ready"
   click.
