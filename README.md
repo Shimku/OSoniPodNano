@@ -33,12 +33,7 @@ your music, and next to
 
 ## Android
 
-<p>
-  <img src="docs/banners/android-4.4.png" width="400" alt="Android 4.4 on the iPod nano">
-  <img src="docs/banners/android-4.0.png" width="400" alt="Android 4.0 on the iPod nano">
-  <img src="docs/banners/android-2.3.png" width="400" alt="Android 2.3 on the iPod nano">
-  <img src="docs/banners/android-1.6.png" width="400" alt="Android 1.6 on the iPod nano">
-</p>
+![Android 1.6, 2.3, 4.0 and 4.4 on the iPod nano](docs/banners/android-versions.png)
 
 <p>
   <img src="docs/screens/android-1.6-home.png" width="130" alt="Android 1.6 home">
