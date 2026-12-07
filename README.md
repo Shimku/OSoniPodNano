@@ -4,11 +4,10 @@
 
 ![Android on iPod nano 7](docs/banners/android-on-ipod-nano.png)
 
-Apple made the iPod nano 7th generation to play music. It weighs 31 grams and has 64 MB of RAM
+World's smallest Android device? It weighs 31 grams and has 64 MB of RAM
 and a 240 x 432 screen. OSoniPodNano turns it into a tiny computer: six versions of Android,
-from 1.6 Donut to 4.4 KitKat, Jolla's Sailfish OS, a Linux shell and a language model that runs
-on the iPod itself. Each one is a tile on the iPod's Home Screen. Hold Home for 2 seconds and
-you're back to your music.
+from 1.6 Donut to 4.4 KitKat, Jolla's Sailfish OS, and a Linux shell. How elegant! Hold Home for 2 seconds and
+you're back to your music on the usual iPod OS.
 
 Contributions are welcome! See [Contributing](#contributing) and join the
 [iOS and NanoApps Discord](https://discord.gg/Er3KJwaCMg). For games and apps that run on the
@@ -27,8 +26,9 @@ Pick what you want. You don't have to install all of it.
 - **Chat**: TinyTalk 2, a small language model that answers on the iPod with no network.
 - **Linux**: a shell with an on-screen keyboard.
 
-The tiles, Chat and Linux come as one part. Android and Sailfish are optional parts on top,
-and for Android you choose the versions. All of it lives next to your music, and next to
+You always install the tiles, and Chat and Linux come with them. Android and Sailfish are
+optional, and for Android you can pick just the versions you want. All of it lives next to
+your music, and next to
 [iOSOniPodNano](https://github.com/nfzerox/iOSOniPodNano) if you want iOS too.
 
 ## Android
@@ -67,9 +67,6 @@ Timed on my iPod nano 7G (CPU at 684 MHz), from the tap on the tile:
 The nano has a GPU, but Linux has no driver for it, so the CPU draws everything. Most of the
 speed comes from memory: each Android image leaves out what the nano can't use, starts no
 apps in the background that you didn't open, and reads its code from flash in small pieces.
-
-The screenshots come from [NanoEmu](https://github.com/tenspav/NanoEmu), an iPod nano 7G
-emulator, at the nano's 240 x 432 pixels.
 
 ## Buttons
 
@@ -142,14 +139,13 @@ run in the emulator so far. See
 ## Install
 
 Download `OSoniPodNano-1.0.tar` from [Releases](https://github.com/Shimku/OSoniPodNano/releases)
-and follow `START-HERE.txt` inside. It's all Terminal commands, and there's nothing to drag in
-Finder. Each part has its own copy script with `--check` and `--undo`, so you can install only
+and follow `START-HERE.txt` inside. It's all Terminal commands. Each part has its own copy script with `--check` and `--undo`, so you can install only
 the parts you want and take any of them off again.
 
 ## Known limits
 
 - No GPU acceleration, so Android 4.x has the odd stutter and Sailfish is slow.
-- No on-screen keyboard on Android 4.2 and 4.4. There isn't enough memory to keep one running
+- No on-screen keyboard on Android 4.2 and 4.4. There isn't enough memory (yet) to keep one running
   next to the apps.
 - Android 4.4: Play (Menu) opens no menus, and Frozen Bubble draws a box around each bubble,
   because Android 4.4 drops the transparency of GIF pictures.
@@ -193,7 +189,7 @@ OSoniPodNano is built on the work of these people and projects:
   they start Linux the same way iOSOniPodNano starts iOS.
 - [olievans123](https://github.com/olievans123): [nano7-untethered](https://github.com/olievans123/nano7-untethered).
 - [tenspav](https://github.com/tenspav): [NanoEmu](https://github.com/tenspav/NanoEmu), the
-  emulator almost all of this was tested in.
+  emulator almost all of this was tested in + screenshot maker.
 - [freemyipod](https://freemyipod.org): the USB FIFO layout for this chip.
 - [TheREZOR](https://huggingface.co/TheREZOR): [TinyTalk 2](https://huggingface.co/TheREZOR/TinyTalk-2)
   (CC BY-NC-SA 4.0), Chat's model.
