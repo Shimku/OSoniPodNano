@@ -17,8 +17,11 @@ echo "nemo image" > "$V/Sailfish/sailfish.sqfs"; NEMO=$(sha "$V/Sailfish/sailfis
 K="$T/kit"; cp -r "$KIT" "$K"; rm -rf "$K/images"
 export IPOD_ORIGINALS="$O" NABASE_BACKUPS="$B" IPOD_TEST_DIR=1
 run() { sh "$K/copy-sfos-real.sh" "$@" > "$T/out" 2>&1; }
-# 1 no backup
-run; grep -q "no nano7kit backups" "$T/out" && ok "refuses without a backup" || bad "no-backup gate"
+# 1 no nano7kit backup (NanoApps alone, since 6 Dec): it says so and goes
+# on; with no image built yet it then stops, and the iPod is as it was
+IPOD_VOLUME="$V" sh "$K/copy-sfos-real.sh" > "$T/out" 2>&1
+grep -q "No nano7kit backup found: going on" "$T/out" && grep -q "no image built yet" "$T/out" &&
+	[ "$(sha "$V/Sailfish/sailfish.sqfs")" = "$NEMO" ] && ok "no nano7kit: says so, goes on, stops with no image yet" || bad "no-nano7kit path"
 mkdir -p "$B/b1"; printf '{\n  "volume": "%s",\n}\n' "$V" > "$B/b1/backup.json"
 # 2 an earlier sfos-extra copy is only used to name its Nemo image
 printf 'ipod %s\nhash %s Sailfish/sailfish.sqfs\n' "$V" "$NEMO" > "$O/sfos-extra/last-copy.txt"
