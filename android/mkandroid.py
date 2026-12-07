@@ -86,6 +86,7 @@ KEEP_MORE = {
     "2.3": {"Music", "SpareParts", "Development"},
     "4.0": {"LatinIME", "UserDictionaryProvider", "Music", "Development"},
     "4.2": {"Music", "Development"},
+    "4.4": {"Music", "Development"},
 }
 # Open-source apps from F-Droid's archive (builds that run on these
 # releases): name: (URL, SHA-256 from F-Droid's index, first release).
@@ -162,6 +163,9 @@ HOME_SCREEN = {
     "4.0": (9, _dock([(0, ("calc", "Calculator")), (1, ("clock", "Clock")), (3, ("settings", "Settings")), (4, ("browser", "Browser"))])
             + _home(2, [(3, [(1, ("music", "Music")), (2, ("dev", "Dev Tools"))])])),
     "4.2": (12, _dock([(0, ("calc", "Calculator")), (1, ("clock", "Clock")), (3, ("settings", "Settings")), (4, ("browser", "Browser"))])
+            + _home(2, [(3, [(1, ("music", "Music")), (2, ("dev", "Dev Tools"))])])),
+    # 4.4 still has Launcher2 (database version 12, NanoEmu, 6 Dec)
+    "4.4": (12, _dock([(0, ("calc", "Calculator")), (1, ("clock", "Clock")), (3, ("settings", "Settings")), (4, ("browser", "Browser"))])
             + _home(2, [(3, [(1, ("music", "Music")), (2, ("dev", "Dev Tools"))])])),
 }
 
@@ -495,7 +499,7 @@ ART_PROPS = {
 
 def set_props(path, notes, rel=""):
     props = dict(PROPS, **(ART_PROPS if rel >= "5" else {}))
-    if rel >= "4" and ("--lean" in sys.argv or rel in ("4.0", "4.2")):
+    if rel >= "4" and ("--lean" in sys.argv or rel in ("4.0", "4.2", "4.4")):
         # Launcher2 shows no first-run hints ("clings") in a test harness:
         # in run 00:15 they covered the home screen and slowed it down
         props["ro.test_harness"] = "1"
@@ -539,7 +543,7 @@ def main():
     # open, swap not full at home); 2.2 since run 01:43 (the full image ran
     # out of swap after Calculator, 01:37; lean: all four apps, 34 of 57 MB
     # swap free at home); --lean is kept for trying it elsewhere
-    lean = "--lean" in sys.argv or rel in ("2.2", "4.0", "4.2")	# 4.2 since 4 Dec, as 4.0
+    lean = "--lean" in sys.argv or rel in ("2.2", "4.0", "4.2", "4.4")	# 4.2 since 4 Dec, as 4.0; 4.4 as 4.2
     url, sha1, inner, fmt, label = RELS[rel]
     z = fetch(url, sha1, os.path.join(dl, "android-sdk"))
     work = os.path.join(out, "work-" + rel)
@@ -600,10 +604,14 @@ def main():
             notes.append("renamed /system/lib/egl/libGLES_android.so -> libGLES_swagl.so")
     here = os.path.dirname(os.path.abspath(__file__))
     def dexpatch(base, cls_names, method, val, shown=None):
-        """make method (in the first of cls_names found) return val, in
-        /system/framework/BASE.odex, or in the classes.dex of BASE.jar"""
-        fw = os.path.join(sysdir, "framework")
-        odex, jar = os.path.join(fw, base + ".odex"), os.path.join(fw, base + ".jar")
+        """make method (in each of cls_names found) return val, in
+        /system/framework/BASE.odex, or in the classes.dex of BASE.jar; a BASE
+        with a folder (priv-app/Keyguard) is a system app's .odex or .apk"""
+        if "/" in base:
+            odex, jar = os.path.join(sysdir, base + ".odex"), os.path.join(sysdir, base + ".apk")
+        else:
+            fw = os.path.join(sysdir, "framework")
+            odex, jar = os.path.join(fw, base + ".odex"), os.path.join(fw, base + ".jar")
         tmp = None
         if os.path.exists(odex):
             target = odex
@@ -640,9 +648,13 @@ def main():
     # flag again later did not help: the provider skips a write of the value it
     # already has (SettingsCache), so nothing is told. Every start here is a
     # first start, so the monitor's answer is made "set up" outright.
-    dexpatch("android.policy", ["Lcom/android/internal/policy/impl/KeyguardUpdateMonitor;",
-                                "Lcom/android/internal/policy/impl/keyguard/KeyguardUpdateMonitor;"],
-             "isDeviceProvisioned", 1)
+    if rel < "4.4":
+        dexpatch("android.policy", ["Lcom/android/internal/policy/impl/KeyguardUpdateMonitor;",
+                                    "Lcom/android/internal/policy/impl/keyguard/KeyguardUpdateMonitor;"],
+                 "isDeviceProvisioned", 1)
+    else:
+        # 4.4 moved the lock screen and its monitor into an app of their own
+        dexpatch("priv-app/Keyguard", ["Lcom/android/keyguard/KeyguardUpdateMonitor;"], "isDeviceProvisioned", 1)
     # No lock screen: with the device "set up" from the start, Android would
     # show its lock screen at boot (2.3 in NanoEmu, 5 Dec: the launcher never
     # came to the front), and if it ever goes to sleep (its screen-off
@@ -652,7 +664,9 @@ def main():
     # (isLockScreenDisabled); 1.6-2.3 do not, so their doKeyguard() returns
     # at once.
     if "4" <= rel < "5":
-        dexpatch("framework", ["Lcom/android/internal/widget/LockPatternUtils;"], "isLockScreenDisabled", 1)
+        # (4.4 split the framework in two: framework2 has LockPatternUtils)
+        dexpatch("framework2" if rel >= "4.4" else "framework", ["Lcom/android/internal/widget/LockPatternUtils;"],
+                 "isLockScreenDisabled", 1)
     else:
         dexpatch("android.policy", ["Lcom/android/internal/policy/impl/KeyguardViewMediator;"], "doKeyguard", "void")
     # No "not responding" handling and no slow-start stack dumps: a slow app
@@ -669,11 +683,11 @@ def main():
     # (1.6: appNotRespondingLocked()) and logAppTooSlow() do nothing. Home
     # still goes home, holding Home still restarts the iPod, and
     # system_server's own watchdog stays. (The tile's releases only, 1.6 to
-    # 4.2; the research images from 4.4 on are left as they are.)
-    if rel < "4.4":
+    # 4.4; the research images from 5.0 on are left as they are.)
+    if rel < "5":
         dexpatch("services", ["Lcom/android/server/am/ActivityManagerService;"],
                  "appNotRespondingLocked" if rel < "2" else "appNotResponding", "void")
-    if "4" <= rel < "4.4":
+    if "4" <= rel < "5":
         dexpatch("services", ["Lcom/android/server/am/ActivityManagerService;"], "logAppTooSlow", "void")
     # No motion sensor: Android's orientation listener then has no answer,
     # and the window manager keeps the rotation it last had for every screen
@@ -685,6 +699,32 @@ def main():
     if rel < "4.4":
         dexpatch("framework", ["Landroid/view/WindowOrientationListener;"],
                  "getProposedRotation" if rel >= "4" else "getCurrentRotation", 0, "0 (upright)")
+    elif rel < "5":
+        # 4.4 moved the listener into the window policy
+        dexpatch("android.policy", ["Lcom/android/internal/policy/impl/WindowOrientationListener;"],
+                 "getProposedRotation", 0, "0 (upright)")
+    # 4.4's emulator image has no stagefright, which the stage-1 helper uses
+    # for its "ready" click (and the tile test for its sound check). A small
+    # stand-in plays a click of its own straight into the sound bridge
+    # (/dev/eac: 16-bit stereo 44100 Hz PCM, android/tile/eacpipe.c): 40 ms
+    # of a square wave near 1.8 kHz fading out, then 0.5 s of silence (40 ms
+    # alone was less than the sound driver takes before it starts: the codec
+    # came on and off with nothing played, NanoEmu, 6 Dec), made with integers
+    # only, so every Mac writes the same bytes. Apps' sound goes through
+    # AudioFlinger as on the other releases.
+    sf = os.path.join(sysdir, "bin", "stagefright")
+    if rel >= "4.4" and not os.path.exists(sf):
+        n, half = 1764, 12
+        pcm = bytearray()
+        for i in range(n):
+            v = (6000 * (n - i) // n) * (1 if (i // half) % 2 == 0 else -1)
+            pcm += struct.pack("<hh", v, v)
+        pcm += bytes(4 * 22050)
+        open(os.path.join(sysdir, "media", "audio", "ui", "nano-click.pcm"), "wb").write(pcm)
+        open(sf, "w").write("#!/system/bin/sh\n# OSoniPodNano: 4.4's image has no stagefright; the ready click as raw\n"
+                            "# PCM straight to the sound bridge\ncat /system/media/audio/ui/nano-click.pcm > /dev/eac\n")
+        os.chmod(sf, 0o755)
+        notes.append("added /system/bin/stagefright (a click of its own to /dev/eac; 4.4's image has none)")
     # The home screen: Google's default layout points mostly at apps these
     # images leave out (Phone, Contacts, Messaging), so the launcher showed
     # Browser alone. /system/etc/nano-launcher.sql is a launcher database
@@ -701,6 +741,16 @@ def main():
             f.write("\nservice nanohomescreen /nano/busybox sh /system/etc/nano-home-screen.sh\n"
                     "    oneshot\n    disabled\n\non boot\n    start nanohomescreen\n")
         notes.append("init.rc: service nanohomescreen (/system/etc/nano-home-screen.sh)")
+    # 4.4: the iPod's own apps (Android/apps, linked into /system/app by the
+    # stage-1 init) died at once: the app's process looks for its compiled
+    # code under the file's real path (/nano/apps/X.apk), found none it could
+    # use and could not write one, "Dex cache directory isn't writable"
+    # (NanoEmu, 6 Dec). /data is in RAM and new at every start, so the cache
+    # folder is opened to every app and each app writes its own.
+    if "4.4" <= rel < "5":
+        with open(os.path.join(root, "init.rc"), "a") as f:
+            f.write("\non post-fs-data\n    chmod 0777 /data/dalvik-cache\n")
+        notes.append("init.rc: /data/dalvik-cache writable by apps (the iPod's own apps)")
         version, items = HOME_SCREEN[rel]
         sql = ["PRAGMA user_version=%d;" % version, "CREATE TABLE android_metadata (locale TEXT);",
                "INSERT INTO android_metadata VALUES('en_US');", LAUNCHER_FAVORITES + ";"]

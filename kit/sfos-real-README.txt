@@ -26,7 +26,7 @@ only holds our scripts and small open parts, with their source in src/.
     cd ~/nano7-tests/sfos-real-extra-12
     sh mac/make-sfos-real-image.sh --tools         (ends with SFOS_REAL_TOOLS_OK)
 
-It uses the mksquashfs that android-images-9's --tools found or built, or
+It uses the mksquashfs that android-images-10's --tools found or built, or
 run sh mac/make-sfos-real-image.sh --build-tools, or with Homebrew,
 brew install squashfs.
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# Put the android-images-9 kit together: the Mac-side tools that make the
+# Put the android-images-10 kit together: the Mac-side tools that make the
 # Android images for the OS tiles kit's Android tile from Google's SDK
 # system images, and the copy step for the images only (iOS/linux.bin
 # stays the OS tiles kit's). No Google file and nothing made from one goes in it.
@@ -24,9 +24,9 @@ cp "$HERE/copy-android-images.sh" "$OUT/"
 cp "$A/mac/make-android-images.sh" "$A/mkandroid.py" "$A/dexpatch.py" "$OUT/mac/"
 cp "$A/files/iPod_nano_buttons.kl" "$A/files/iPod_nano_touch_screen.idc" "$OUT/mac/files/"
 for d in "$IMGS" ${IMGS2:+"$IMGS2"}; do
-	( cd "$d" && for r in 1.6 2.2 2.3 4.0 4.2; do
+	( cd "$d" && for r in 1.6 2.2 2.3 4.0 4.2 4.4; do
 		if [ ! -f "android-$r.sqfs" ]; then
-			[ "$r" = 4.2 ] && continue	# 4.2.2 is optional (make-android-images.sh 4.2)
+			case "$r" in 4.2|4.4) continue ;; esac	# optional (make-android-images.sh 4.2 4.4)
 			echo "no android-$r.sqfs in $d" >&2; exit 1
 		fi
 		echo "$(sha256 "android-$r.sqfs" | cut -d' ' -f1)  iPod/Android/android-$r.sqfs"

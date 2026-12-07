@@ -8,7 +8,7 @@
 #
 #   sh mac/make-android-images.sh            1.6 2.2 2.3 4.0 (about 245 MB on the iPod)
 #   sh mac/make-android-images.sh 2.3        only 2.3.7 (61 MB)
-#   sh mac/make-android-images.sh 4.2        4.2.2 too (an experiment; about 120 MB to download)
+#   sh mac/make-android-images.sh 4.2 4.4    4.2.2 and 4.4 too (about 120 and 150 MB to download)
 #   sh mac/make-android-images.sh --tools    only check the tools
 #   sh mac/make-android-images.sh --build-tools
 #                                 make mksquashfs and debugfs here, from their
@@ -145,7 +145,7 @@ for r in $RELS; do
 done
 rm -f "$CAND"
 for r in $RELS; do
-	case "$r" in 1.6|2.2|2.3|4.0|4.2|4.4) ;; *) die "release $r: one of 1.6 2.2 2.3 4.0 4.2 (4.4 also builds, it is very slow)";; esac
+	case "$r" in 1.6|2.2|2.3|4.0|4.2|4.4) ;; *) die "release $r: one of 1.6 2.2 2.3 4.0 4.2 4.4";; esac
 	echo "== Android $r"
 	python3 "$HERE/mkandroid.py" "$r" "$OUT/work" --dl "$DL" || die "making the $r image failed (the text above says why)"
 	mv -f "$OUT/work/android-$r.sqfs" "$OUT/iPod/Android/android-$r.sqfs" || die "move failed"

@@ -1,7 +1,7 @@
-OSoniPodNano: Android images (android-images-9)
+OSoniPodNano: Android images (android-images-10)
 ===============================================
 
-Builds Android 1.6, 2.2, 2.3, 4.0 and 4.2.2 on your Mac and copies them to
+Builds Android 1.6, 2.2, 2.3, 4.0, 4.2.2 and 4.4 on your Mac and copies them to
 the iPod's Android folder, where the Android tile lists them. Copy
 os-tiles-13 first.
 
@@ -14,7 +14,7 @@ already have are used if their SHA-1 matches: it looks in ~/nano7-tests,
 
 1. TOOLS (once)
 
-    cd ~/nano7-tests/android-images-9
+    cd ~/nano7-tests/android-images-10
     sh mac/make-android-images.sh --tools          (ends with ANDROID_TOOLS_OK)
 
 If it says something is missing: sh mac/make-android-images.sh
@@ -25,7 +25,7 @@ files differently; both builds were tested.
 
 2. IMAGES
 
-    sh mac/make-android-images.sh 1.6 2.2 2.3 4.0 4.2
+    sh mac/make-android-images.sh 1.6 2.2 2.3 4.0 4.2 4.4
 
 Name fewer versions to build fewer; with none it builds 1.6, 2.2, 2.3 and
 4.0. It ends with ANDROID_IMAGES_OK and says for each image whether it is
@@ -44,7 +44,7 @@ Island into more-apps/ in case you want them.
     diskutil eject /Volumes/IPOD
 
 Each image it replaces is saved on the Mac first, in
-~/nano7-tests/ipod-originals/android-images-9/. Images it didn't build and
+~/nano7-tests/ipod-originals/android-images-10/. Images it didn't build and
 your own apps are left alone. To take it off again:
 
     sh copy-android-images.sh --undo
@@ -75,7 +75,7 @@ WHAT'S CHANGED FROM GOOGLE'S IMAGES
 
 - Fewer built-in apps, so they fit in 62 MB: Browser, Calculator, Clock,
   Settings, Music, Dev Tools, Spare Parts (not 4.x), Gestures Builder
-  (1.6) and the keyboard (not 4.2).
+  (1.6) and the keyboard (not 4.2 or 4.4).
 - The home screen has the image's own apps (and on 4.x a full dock), not
   Google's layout, which pointed at apps that aren't here.
 - Home always works and there is no lock screen.
@@ -83,4 +83,8 @@ WHAT'S CHANGED FROM GOOGLE'S IMAGES
   no motion sensor).
 - No "isn't responding" boxes: Android no longer stops or restarts apps
   for being slow, which on the iPod is all of them.
-- 4.0 and 4.2 don't flash red borders (they are developer builds).
+- 4.0, 4.2 and 4.4 don't flash red borders (they are developer builds).
+- 4.4's image has no stagefright, so a small stand-in plays the "ready"
+  click.
+- 4.4: Play (Menu) opens no menus yet; KitKat's own apps have on-screen
+  menu buttons.
