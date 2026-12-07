@@ -19,12 +19,14 @@ the iPod in Disk Mode, save every file they replace, and have --undo.
 
 2. Make the Android and Sailfish images on the Mac, from Google's and
    Jolla's own downloads (checked against known SHA-256 sums). Both are
-   optional, and you can name only the Android versions you want:
+   optional (skip them for just Chat and Linux), and you can name only
+   the Android versions you want:
      @ANDROID@/README.txt, steps 1 and 2
      @SFOS@/README.txt, steps 1 and 2
 
 3. Copy to the iPod (Disk Mode), in this order, each with --check first:
-     @TILES@/README.txt, "INSTALL" (the tiles, linux.bin, Chat's model)
+     @TILES@/README.txt, "INSTALL" (all four tiles, or --only the ones
+       you want, e.g. --only android,chat)
      @ANDROID@/README.txt, step 3
      @SFOS@/README.txt, step 3
    With nano7kit, back up first (./start nabase backup). Without it, the

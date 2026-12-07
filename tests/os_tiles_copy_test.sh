@@ -2,7 +2,8 @@
 # Host test of kit/copy-os-tiles.sh on a fake iPod folder (no iPod):
 # copy, second copy refused, --check, --undo back to the exact files that
 # were there (including the first tiles kit's iOS/.boot-once and its Linux
-# tile, which this kit's Linux tile replaces), the backup
+# tile, which this kit's Linux tile replaces), --only (some tiles, then
+# the rest added later, undo after both), the backup
 # gate, a damaged kit file, too little room. Runs the script with each
 # shell it finds: sh, dash, bash --posix.
 #
@@ -83,6 +84,37 @@ run_with() { # SHELL...
 	[ ! -d "$W/ipod/Apps/Chat.nanoapp" ] && [ ! -d "$W/ipod/Apps/Sailfish.nanoapp" ]; ok $? "$sh_name: undo took away the new app folders"
 	[ ! -d "$W/ipod/Apps/Data" ]; ok $? "$sh_name: undo took away the new model folder"
 	[ -f "$W/ipod/Apps/Linux.nanoapp/app.hbapp" ]; ok $? "$sh_name: undo brought back the old Linux tile"
+
+	# --only: linux.bin and the picked tiles, nothing else; later runs add
+	# what was left out; undo puts back what was there before the first
+	R13="$W/orig/os-tiles-13/last-copy.txt"
+	out=$($sh_name "$K" --only android 2>&1); r=$?
+	echo "$out" | grep -q OSTILES13_COPY_OK; ok $(( r + $? )) "$sh_name: --only android copies"
+	[ "$(cat "$W/ipod/iOS/linux.bin")" = "new linux.bin" ] && [ "$(cat "$W/ipod/Apps/Android.nanoapp/app.hbapp")" = "new Android app.hbapp" ]
+	ok $? "$sh_name: --only android: linux.bin and the Android tile"
+	[ ! -e "$W/ipod/Apps/Chat.nanoapp" ] && [ ! -e "$W/ipod/Apps/Sailfish.nanoapp" ] && [ ! -e "$W/ipod/Apps/Data" ] &&
+		[ "$(cat "$W/ipod/Apps/Linux.nanoapp/app.hbapp")" = "old Linux app.hbapp" ] && [ "$(cat "$W/ipod/Apps/iOS.nanoapp/app.hbapp")" = "old iOS app.hbapp" ]
+	ok $? "$sh_name: --only android: no other tile, no model; the iOS app and old Linux tile untouched"
+	out=$($sh_name "$K" --check --only chat 2>&1); r=$?
+	echo "$out" | grep -q 'Apps/Data/TinyTalk/TINYTALK2.BIN' && ! echo "$out" | grep -q 'Sailfish.nanoapp/'; ok $(( r + $? )) "$sh_name: --check --only chat lists Chat's files only"
+	out=$($sh_name "$K" --only chat 2>&1); r=$?
+	echo "$out" | grep -q 'Adding to the copy' && echo "$out" | grep -q OSTILES13_COPY_OK; ok $(( r + $? )) "$sh_name: --only chat later adds to the copy"
+	[ "$(cat "$W/ipod/Apps/Chat.nanoapp/app.hbapp")" = "new Chat app.hbapp" ] && [ -f "$W/ipod/Apps/Data/TinyTalk/TINYTALK2.BIN" ] && [ ! -e "$W/ipod/Apps/Sailfish.nanoapp" ]
+	ok $? "$sh_name: --only chat: the Chat tile and its model, still no Sailfish"
+	[ "$(grep -c ' iOS/linux.bin$' "$R13")" = 1 ]; ok $? "$sh_name: linux.bin in the record once (the original stays the saved one)"
+	out=$($sh_name "$K" --only android,chat 2>&1); r=$?
+	[ $r != 0 ] && echo "$out" | grep -q 'already copied'; ok $? "$sh_name: picking only what is already copied is refused"
+	out=$($sh_name "$K" 2>&1); r=$?
+	echo "$out" | grep -q OSTILES13_COPY_OK; ok $(( r + $? )) "$sh_name: a full copy after --only adds the rest"
+	good=0
+	while read -r h p; do [ "$(sha "$W/ipod/$p")" = "$h" ] || good=1; done < "$W/want.txt"
+	ok $good "$sh_name: after the three copies every kit file is on the iPod"
+	out=$($sh_name "$K" --undo 2>&1); r=$?
+	[ "$(snapshot "$W/ipod")" = "$before" ]; ok $(( r + $? )) "$sh_name: undo after three copies puts back exactly what was there"
+	out=$($sh_name "$K" --only tetris 2>&1); r=$?
+	[ $r = 2 ] && [ "$(snapshot "$W/ipod")" = "$before" ] && [ ! -f "$R13" ]; ok $? "$sh_name: --only with an unknown tile refused, nothing changed"
+	out=$($sh_name "$K" --undo --only chat 2>&1); r=$?
+	[ $r = 2 ]; ok $? "$sh_name: --undo takes no --only"
 
 	# an earlier os-tiles-12 copy (its own record) does not block this kit
 	mkdir -p "$W/orig/os-tiles-12"

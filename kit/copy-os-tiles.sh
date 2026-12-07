@@ -3,13 +3,19 @@
 # The OS tiles kit (os-tiles-13): plain file copies onto the iPod's disk in
 # Disk Mode, nothing else. No firmware, no install, no restore.
 #
-#   sh copy-os-tiles.sh           copy the Android, Sailfish and Chat Home
-#                                 tiles, the iOS app without its Linux row,
-#                                 iOS/linux.bin (starts the tile's OS
-#                                 straight away, no Linux home) and
-#                                 Chat's TinyTalk 2 model file
-#   sh copy-os-tiles.sh --check   only look: what is on the iPod now
-#   sh copy-os-tiles.sh --undo    put back exactly what was there before
+#   sh copy-os-tiles.sh                copy all four Home tiles (Android,
+#                                      Sailfish, Chat, Linux), Chat's
+#                                      TinyTalk 2 model and iOS/linux.bin,
+#                                      the Linux that every tile starts
+#   sh copy-os-tiles.sh --only LIST    only these tiles, a comma list of
+#                                      android, sailfish, chat and linux
+#                                      (plus iOS/linux.bin; Chat's model
+#                                      only with chat). Run it again later
+#                                      to add the ones you left out.
+#   sh copy-os-tiles.sh --check        only look: what is on the iPod now
+#                                      (--only LIST works here too)
+#   sh copy-os-tiles.sh --undo         put back exactly what was there
+#                                      before (all that this kit copied)
 #
 # With nano7kit, run ./start nabase backup first. Before it changes anything
 # it checks:
@@ -25,7 +31,11 @@
 # everything else. (os-tiles-2 to 10 also took away that kit's Linux tile;
 # since os-tiles-11 the Linux tile is this kit's own: a Linux shell.)
 # Android and Sailfish images are not in this kit: the ones already in the
-# Android and Sailfish folders are used.
+# Android and Sailfish folders are used. A second copy adds only what the
+# first one left out (--only): what this kit already copied stays as it is,
+# and --undo still puts back everything as it was before the first copy.
+# A kit with an iOS app in it replaces the iPod's iOS app only if there is
+# one, and never with --only.
 #
 # Settings for tests only: IPOD_VOLUME, IPOD_ORIGINALS, NABASE_BACKUPS,
 # IPOD_TEST_DIR=1 (accept a plain folder as the iPod), IPOD_FREE_KB.
@@ -72,18 +82,53 @@ copy_checked() { # SRC DEST SHA
 	[ "$(sha "$2")" = "$3" ]
 }
 
+usage() { sed -n '/^#   sh copy-os-tiles.sh  /,/^#$/p' "$0" | sed 's/^#//'; exit 2; }
 MODE=copy
-case "${1:-}" in
-"") ;;
---check) MODE=check ;;
---undo) MODE=undo ;;
-*) sed -n '6,12p' "$0"; exit 2 ;;
-esac
+ONLY=
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--check) [ $MODE = copy ] || usage; MODE=check ;;
+	--undo) [ $MODE = copy ] || usage; MODE=undo ;;
+	--only) [ $# -ge 2 ] || usage; ONLY=$2; shift ;;
+	--only=*) ONLY=${1#--only=} ;;
+	*) usage ;;
+	esac
+	shift
+done
+if [ $MODE = undo ] && [ -n "$ONLY" ]; then
+	echo "--undo puts back everything this kit copied; it takes no --only."
+	exit 2
+fi
+# the tiles picked (--only), each with the iPod paths that belong to it
+PICK="android sailfish chat linux"
+PRE=
+if [ -n "$ONLY" ]; then
+	PICK=
+	for w in $(echo "$ONLY" | tr ',' ' '); do
+		case "$w" in
+		android) PRE="$PRE Apps/Android.nanoapp/" ;;
+		sailfish) PRE="$PRE Apps/Sailfish.nanoapp/" ;;
+		chat) PRE="$PRE Apps/Chat.nanoapp/ Apps/Data/TinyTalk/" ;;
+		linux) PRE="$PRE Apps/Linux.nanoapp/" ;;
+		*) echo "--only: no tile called \"$w\" (the tiles: android, sailfish, chat, linux)"; exit 2 ;;
+		esac
+		case " $PICK " in *" $w "*) ;; *) PICK="${PICK:+$PICK }$w" ;; esac
+	done
+	[ -n "$PICK" ] || usage
+fi
 
 [ -f "$SUMS" ] || die "SHA256SUMS.txt is not next to this script"
 LIST=$(sed -n 's/^\([0-9a-f]\{64\}\)  iPod\/\(.*\)$/\1 \2/p' "$SUMS")
 [ -n "$LIST" ] || die "SHA256SUMS.txt lists no iPod files"
 hash_in() { echo "$LIST" | awk -v p="$1" '{ h = $1; $1 = ""; sub(/^ /, ""); if ($0 == p) print h }'; }
+# --only: iOS/linux.bin and the picked tiles' files, nothing else
+if [ -n "$ONLY" ]; then
+	LIST=$(echo "$LIST" | awk -v pre="$PRE" 'BEGIN { n = split(pre, P, " ") }
+		{ p = $0; sub(/^[0-9a-f]+ /, "", p); keep = (p == "iOS/linux.bin")
+		  for (i = 1; i <= n; i++) if (index(p, P[i]) == 1) keep = 1
+		  if (keep) print }')
+	echo "$LIST" | grep -q ' iOS/linux\.bin$' || die "SHA256SUMS.txt lists no iPod/iOS/linux.bin"
+fi
 
 # ---- the backup gate ------------------------------------------------------
 BDIR=
@@ -127,11 +172,12 @@ fi
 echo "iPod:    $VOL"
 # the iOS app (iOSOniPodNano's, without its old Linux row) only replaces one
 # that is there: an iPod with NanoApps but no iOS port gets no iOS tile
-if [ ! -d "$VOL/Apps/iOS.nanoapp" ]; then
+if [ ! -d "$VOL/Apps/iOS.nanoapp" ] && echo "$LIST" | grep -q ' Apps/iOS\.nanoapp/'; then
 	LIST=$(echo "$LIST" | grep -v ' Apps/iOS\.nanoapp/')
 	echo "iOS app: not on this iPod, so not added (the four OS tiles do not need it)"
 fi
 [ -n "$LAST" ] && echo "Backup:  $(dirname "$LAST")"
+[ -n "$ONLY" ] && echo "Tiles:   $(echo "$PICK" | sed 's/ /, /g') (and iOS/linux.bin, which every tile starts)"
 
 # ---- check ----------------------------------------------------------------
 if [ "$MODE" = check ]; then
@@ -189,6 +235,21 @@ if [ "$MODE" = undo ]; then
 fi
 
 # ---- copy -----------------------------------------------------------------
+# after an earlier copy (say --only android): copy only what it left out
+APPEND=
+if [ -f "$RECORD" ]; then
+	was=$(sed -n 's/^ipod //p' "$RECORD")
+	[ "$was" = "$VOL" ] || die "this kit was already copied to $was, not $VOL. Run sh copy-os-tiles.sh --undo for that copy first."
+	DONE=$(sed -n -e 's/^saved [0-9a-f]* //p' -e 's/^new //p' "$RECORD")
+	LIST=$(echo "$LIST" | while read -r h p; do
+		[ -n "$p" ] || continue
+		echo "$DONE" | grep -qxF "$p" || echo "$h $p"
+	done)
+	[ -n "$LIST" ] || die "this kit was already copied ($(sed -n 's/^made //p' "$RECORD")), with everything you picked. To copy it again, run sh copy-os-tiles.sh --undo first."
+	APPEND=1
+	STALE=
+	echo "Adding to the copy made $(sed -n 's/^made //p' "$RECORD") (what it copied stays as it is)"
+fi
 echo "Checking this kit's files..."
 echo "$LIST" | while read -r h p; do
 	[ -f "$KIT/iPod/$p" ] || { echo "missing iPod/$p"; exit 1; }
@@ -201,16 +262,23 @@ need_kb=$((need / 1024 + SPARE_MB * 1024))
 free_kb=${IPOD_FREE_KB:-$(df -Pk "$VOL" | awk 'NR == 2 { print $4 }')}
 [ "$free_kb" -ge "$need_kb" ] || die "not enough room on the iPod: $free_kb KB free, $need_kb KB needed"
 
-[ ! -f "$RECORD" ] || die "this kit was already copied ($(sed -n 's/^made //p' "$RECORD")). Run sh copy-os-tiles.sh --undo first, then copy again."
 STAMP=$(date +%Y%m%d-%H%M%S)
-SAVE="$SAVE_TOP/$STAMP"
-mkdir -p "$SAVE" || die "could not make $SAVE"
-{
-	echo "made $STAMP"
-	echo "ipod $VOL"
-	echo "backup $(dirname "$LAST")"
-	echo "saved-in $SAVE"
-} > "$RECORD.new" || die "could not write $RECORD"
+if [ -n "$APPEND" ]; then
+	# the same record and folder: --undo then puts back what was there
+	# before the first copy, for every file either copy touched
+	SAVE=$(sed -n 's/^saved-in //p' "$RECORD")
+	[ -n "$SAVE" ] && [ -d "$SAVE" ] || die "the first copy's saved files ($SAVE) are gone; use the nabase backup instead"
+	{ cat "$RECORD"; echo "added $STAMP"; } > "$RECORD.new" || die "could not write $RECORD"
+else
+	SAVE="$SAVE_TOP/$STAMP"
+	mkdir -p "$SAVE" || die "could not make $SAVE"
+	{
+		echo "made $STAMP"
+		echo "ipod $VOL"
+		echo "backup $(dirname "$LAST")"
+		echo "saved-in $SAVE"
+	} > "$RECORD.new" || die "could not write $RECORD"
+fi
 
 echo "Saving what is on the iPod now..."
 for p in $(echo "$LIST" | awk '{ print $2 }') $STALE; do
@@ -236,6 +304,13 @@ for p in $STALE; do
 done
 sync
 echo "Done. Eject the iPod (diskutil eject \"$VOL\"), then on its Home Screen:"
-echo "  Android: pick a version (or it starts the only one). Sailfish, Chat, Linux: start at once."
+for w in $PICK; do
+	case "$w" in
+	android) echo "  Android: pick a version (or it starts the only one); the images come from the Android kit" ;;
+	sailfish) echo "  Sailfish: starts Sailfish OS; its image comes from the Sailfish kit" ;;
+	chat) echo "  Chat: starts at once" ;;
+	linux) echo "  Linux: starts at once" ;;
+	esac
+done
 echo "  Back to the iPod from any of them: hold Home 2 s."
 echo "${TAG}_COPY_OK"

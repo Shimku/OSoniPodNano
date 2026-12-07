@@ -26,9 +26,8 @@ Pick what you want. You don't have to install all of it.
 - **Chat**: TinyTalk 2, a small language model that answers on the iPod with no network.
 - **Linux**: a shell with an on-screen keyboard.
 
-You always install the tiles, and Chat and Linux come with them. Android and Sailfish are
-optional, and for Android you can pick just the versions you want. All of it lives next to
-your music, and next to
+Each tile is its own choice: just Android, just Chat, or all four. For Android you also pick
+which versions. All of it lives next to your music, and next to
 [iOSOniPodNano](https://github.com/nfzerox/iOSOniPodNano) if you want iOS too.
 
 ## Android
@@ -135,7 +134,8 @@ run in the emulator so far. See
 
 Download `OSoniPodNano-1.0.tar` from [Releases](https://github.com/Shimku/OSoniPodNano/releases)
 and follow `START-HERE.txt` inside. It's all Terminal commands. Each part has its own copy script with `--check` and `--undo`, so you can install only
-the parts you want and take any of them off again.
+the parts you want and take any of them off again. To pick tiles, name them:
+`copy-os-tiles.sh --only android,chat`.
 
 ## Known limits
 

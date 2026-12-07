@@ -5,8 +5,9 @@ Four NanoApps apps for the iPod's Home Screen (Android, Sailfish, Chat and
 Linux) and iOS/linux.bin, the Linux they start. Chat's model, TinyTalk 2,
 is in iPod/Apps/Data/TinyTalk/ with its licence (CC BY-NC-SA 4.0).
 
-Copy this folder first, then the Android and Sailfish images (their own
-folders, their own READMEs).
+Copy this folder first, with all four tiles or only the ones you want,
+then the Android and Sailfish images (their own folders, their own
+READMEs) if you picked those tiles.
 
 
 INSTALL (iPod in Disk Mode)
@@ -18,7 +19,16 @@ INSTALL (iPod in Disk Mode)
     sh ~/nano7-tests/os-tiles-13/copy-os-tiles.sh      (ends with OSTILES13_COPY_OK)
     diskutil eject /Volumes/IPOD
 
---check only looks. The copy checks every file against SHA256SUMS.txt,
+That copies all four tiles. To pick, name the ones you want:
+
+    sh ~/nano7-tests/os-tiles-13/copy-os-tiles.sh --only android,chat
+
+The tiles are android, sailfish, chat and linux. iOS/linux.bin always
+comes along, as every tile starts it, and Chat's model (19 MB) comes only
+with chat. Run it again later with others to add them; what it copied
+before stays as it is.
+
+--check only looks (--check --only chat looks at Chat's files only). The copy checks every file against SHA256SUMS.txt,
 saves each file it replaces in ~/nano7-tests/ipod-originals/os-tiles-13/
 and reads every copy back. Your iOS app, if you have one, is left as it
 is.
@@ -27,7 +37,8 @@ To take it off again:
 
     sh ~/nano7-tests/os-tiles-13/copy-os-tiles.sh --undo   (ends with OSTILES13_UNDO_OK)
 
-That puts back exactly the files that were there before.
+That puts back exactly the files that were there before, after one copy
+or several.
 
 
 USING IT
