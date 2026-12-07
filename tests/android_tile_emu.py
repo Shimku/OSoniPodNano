@@ -178,7 +178,7 @@ class Emu:
                 return r
 
     def text(self):
-        # Defender holds a fresh file for a moment (EPERM on this Mac, 4 Dec:
+        # the Mac's virus scanner holds a fresh file for a moment (EPERM on this Mac, 4 Dec:
         # two runs ended in a PermissionError here): try again
         for k in range(20):
             try:

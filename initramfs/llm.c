@@ -274,7 +274,7 @@ static void tt_selftest(void)
 
 static void tt_banner(void)
 {
-	/* one line on the screen (Nikita, 3 Dec: the six lines were too many);
+	/* one line on the screen (iPod test, 3 Dec: six lines were too many);
 	 * the commands are behind "help", the details go to the log only */
 	printf("\nTinyTalk 2, TheREZOR, CC BY-NC-SA 4.0. Back key: exit\n");	/* under 54 columns */
 	if (tt && con >= 0)

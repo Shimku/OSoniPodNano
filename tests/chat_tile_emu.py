@@ -115,7 +115,7 @@ class Emu:
                 return r
 
     def text(self):
-        # Defender holds a fresh file for a moment (EPERM, 4 Dec): try again
+        # the Mac's virus scanner holds a fresh file for a moment (EPERM, 4 Dec): try again
         for k in range(20):
             try:
                 return open(self.log, errors="replace").read()

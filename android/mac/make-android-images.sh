@@ -106,7 +106,7 @@ mkdir -p "$OUT/iPod/Android" "$DL" || die "cannot make $OUT"
 # Google's zips from an earlier kit folder, so they are not downloaded
 # again. mkandroid.py looks for them in dl/android-sdk/ (this script used to
 # put them in dl/, where they were not used: everything was downloaded
-# again; found on Nikita's Mac, 3 Dec). Where they may be: ANDROID_DL_FROM
+# again; found on a tester's Mac, 3 Dec). Where they may be: ANDROID_DL_FROM
 # (the folder, or its android-sdk/), else anywhere up to 7 levels down in
 # ~/nano7-tests, ~/Downloads, ~/Desktop (the first Android kit kept them in
 # android-extra/dl/android-sdk/). A copy is used only if its sha1 is the one

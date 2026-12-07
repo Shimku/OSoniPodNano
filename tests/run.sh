@@ -1,6 +1,6 @@
 #!/bin/sh
 # Host tests for the Linux bundle under iPod-like conditions (see host_linux.c).
-# Usage: tests/run.sh BUNDLE   (from n31/linux)
+# Usage: tests/run.sh BUNDLE   (from the repo's top folder)
 set -e
 B=$1; T=${TMPDIR:-/tmp}/linux-host.$$
 mkdir -p $T

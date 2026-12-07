@@ -67,8 +67,8 @@ static void draw(int starting)
 	if (mb < 0) {
 		ui_text_c(VW / 2, 70, "No Sailfish image on the iPod.", 1, C_TEXT);
 		ui_text_c(VW / 2, 86, "Put sailfish.sqfs in the iPod's", 1, C_DIM);
-		ui_text_c(VW / 2, 98, "Sailfish folder (sfos-extra,", 1, C_DIM);
-		ui_text_c(VW / 2, 110, "SUNDAY_RUNBOOK.md Part 8).", 1, C_DIM);
+		ui_text_c(VW / 2, 98, "Sailfish folder (the Sailfish", 1, C_DIM);
+		ui_text_c(VW / 2, 110, "kit, its README.txt).", 1, C_DIM);
 	} else {
 		ui_text(16, 34, "Sailfish OS's open parts, rebuilt for the", 1, C_TEXT, 0);
 		ui_text(16, 46, "nano: the lipstick compositor (Nemo Mobile),", 1, C_TEXT, 0);

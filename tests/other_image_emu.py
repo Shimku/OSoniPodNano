@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """An image on the Sailfish tile that says nothing about itself (no init.rc,
 no nano-os.name, never writes /dev/.nano7-booted), like the first Sailfish
-tile image (Nemo) on Nikita's iPod, started the way the tile starts it, in
+tile image (Nemo) on the test iPod, started the way the tile starts it, in
 NanoEmu, on the os-tiles linux.bin. The image is made here: busybox and an
 /init that says it is up, then waits.
 

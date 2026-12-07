@@ -126,8 +126,8 @@ static void draw(int starting)
 	if (!n) {
 		ui_text_c(VW / 2, 80, "No Android images on the iPod.", 1, C_TEXT);
 		ui_text_c(VW / 2, 96, "Put android-*.sqfs files in the", 1, C_DIM);
-		ui_text_c(VW / 2, 108, "iPod's Android folder (android-extra,", 1, C_DIM);
-		ui_text_c(VW / 2, 120, "SUNDAY_RUNBOOK.md Part 7).", 1, C_DIM);
+		ui_text_c(VW / 2, 108, "iPod's Android folder (the Android", 1, C_DIM);
+		ui_text_c(VW / 2, 120, "images kit, its README.txt).", 1, C_DIM);
 	}
 	for (int i = 0; i < n; i++) {
 		ui_round(8, ROW_Y(i), VW - 16, 24, 6, i == sel ? 0xff2d4a3au : C_ROW);

@@ -28,7 +28,7 @@ Files
   SOURCES.txt      where the source code and the model come from
   LICENSES/        licence texts
 
-Steps (the same as SUNDAY_RUNBOOK.md, "Part 5: the 110M Chat model")
+Steps
 
 Step 1. Mac, iPod unplugged:
       cd /path/to/llm110-extra && shasum -a 256 -c SHA256SUMS.txt

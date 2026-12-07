@@ -233,7 +233,7 @@ static void nano7_btn_poll(struct work_struct *w)
 		cur |= BIT(4);
 	mutex_lock(&pmu_mutex);
 	ok = pmu_read(b, 7, r, 2);
-	/* Reg 7 bit 3 (0x08) is set while Home is down on Nikita's iPod: his
+	/* Reg 7 bit 3 (0x08) is set while Home is down on the test iPod: its
 	 * dmesg (1 Dec) shows "ignored a garbled PMU read 2a 0e" once per
 	 * Home press with idle 32 0e, i.e. bit 4 (Home) and bit 3 changed
 	 * together. Counting that as garbled dropped every short Home press
