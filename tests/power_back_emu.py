@@ -1,26 +1,21 @@
 #!/usr/bin/env python3
 """NanoEmu test of the one way back that every tile shares (launcher.c
-run()): hold Power for 1 second and the launcher closes the tile. Also
-Quake's menus with Volume +/- (quake_nano7.c menu_key()).
+run()): hold Power for 1 second and the launcher closes the tile.
 
-Boots BUNDLE once with LibreQuake's paks and Freedoom on the emulated iPod
-(so Doom and Quake are in their games, not their "no data" pages):
+Boots BUNDLE once:
   home:   the home screen comes up and its bottom line names Power
-  tiles:  Shell, Story, Doom, Music, Paint, Chat, Quake, ScummVM, GBA,
-          Settings, Android and Sailfish each open, Power is held for
-          1.5 s, the launcher logs "Power held, closing NAME" (Paint ends
-          on the Power press itself) and "back from NAME"; a screenshot of
-          the home screen after each
-  qmenu:  Quake: Power opens the menu, Volume + once moves from Single
-          Player up to Quit (the menu wraps), Play picks it, Volume + is
-          "yes": Quake ends and the home screen comes back
+  tiles:  Shell, Story, Music, Paint, Chat, Settings (and Android and
+          Sailfish, in a launcher built with OS_ROWS=1) each open, Power
+          is held for 1.5 s, the launcher logs "Power held, closing NAME"
+          (Paint ends on the Power press itself) and "back from NAME"; a
+          screenshot of the home screen after each
   flash:  the flash file is unchanged
-Usage: tests/power_back_emu.py BUNDLE QEMU LIBREQUAKE_DIR FREEDOOM_WAD WORKDIR
+Usage: tests/power_back_emu.py BUNDLE QEMU WORKDIR [--rows]
 """
 import hashlib, json, os, socket, subprocess, sys, time
 import numpy as np
 
-B, Q, LQ, WAD, W = (os.path.abspath(a) for a in sys.argv[1:6])
+B, Q, W = (os.path.abspath(a) for a in sys.argv[1:4])
 T = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(os.path.join(W, "shots"), exist_ok=True)
 fails = []
@@ -37,11 +32,7 @@ def bad(m):
 
 d = os.path.join(W, "vol")
 if not os.path.exists(os.path.join(d, "store.bin")):
-    adds = []
-    for f in ("pak0.pak", "pak1.pak"):
-        adds += ["--add", os.path.join(LQ, f) + "=Apps/Data/Quake/LibreQuake/" + f]
-    adds += ["--add", WAD + "=Apps/Data/Doom/freedoom1.wad"]
-    subprocess.run([sys.executable, os.path.join(T, "nand_store.py"), d, "--mb", "128"] + adds,
+    subprocess.run([sys.executable, os.path.join(T, "nand_store.py"), d, "--mb", "128"],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     img = os.path.join(d, "volume.img")
     if os.path.exists(img):
@@ -86,13 +77,13 @@ def wait_n(e, pat, n, t):
     return False
 
 
-# Paint ends on a Power press by design; ScummVM and GBA with no games
-# show a page that any button closes
-PRESS_ENDS = ("Paint", "ScummVM", "GBA", "Android", "Sailfish")
-TILES = [("Shell", (75, 50), 2.5), ("Story", (216, 50), 6), ("Doom", (357, 50), 14),
-         ("Music", (75, 100), 3), ("Paint", (216, 100), 2.5), ("Chat", (357, 100), 12),
-         ("Quake", (75, 150), 20), ("ScummVM", (216, 150), 6), ("GBA", (357, 150), 5),
-         ("Settings", (75, 200), 2.5), ("Android", (216, 200), 3), ("Sailfish", (357, 200), 3)]
+# Paint ends on a Power press by design; Android and Sailfish (OS_ROWS=1
+# launchers only) show a list that any button closes
+PRESS_ENDS = ("Paint", "Android", "Sailfish")
+TILES = [("Shell", (75, 50), 2.5), ("Story", (216, 50), 6), ("Music", (357, 50), 3),
+         ("Paint", (75, 100), 2.5), ("Chat", (216, 100), 12), ("Settings", (357, 100), 2.5)]
+if "--rows" in sys.argv:
+    TILES += [("Android", (75, 150), 3), ("Sailfish", (216, 150), 3)]
 
 e = Emu()
 try:
@@ -123,29 +114,6 @@ try:
         else:
             bad("%s: hold Power: back=%s held-line=%s" % (name, ok, held))
 
-    # Quake's menu with Volume
-    n_back = count(e, "launcher: back from Quake")
-    tap(e, 75, 150)
-    if not e.wait("Quake Initialized", 90):
-        bad("qmenu: Quake did not start")
-    time.sleep(8)
-    e.button("p")                    # Power: the menu (Escape), Single Player selected
-    time.sleep(1)
-    e.shot("20-quake-menu")
-    e.button("up", hold=0.1)         # Volume +: up a row, wraps to Quit
-    time.sleep(0.6)
-    e.shot("21-quake-menu-quit")
-    e.button("spc", hold=0.1)        # Play: select (the quit question)
-    time.sleep(0.8)
-    e.shot("22-quake-quit-question")
-    e.button("up", hold=0.1)         # Volume +: "y"
-    if wait_n(e, "launcher: back from Quake", n_back + 1, 30) and \
-            count(e, "launcher: Power held, closing Quake") == 1:
-        say("qmenu: Power, Volume + (up to Quit), Play, Volume + (yes): Quake ended, home screen back")
-    else:
-        bad("qmenu: Quake did not end through its menu with Volume and Play")
-    time.sleep(2)
-    e.shot("23-home-after-quake")
 finally:
     e.stop()
 

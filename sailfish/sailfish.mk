@@ -73,7 +73,7 @@ sailfish-test: sailfish-tile
 SFOS_EXTRA ?= $(OUT)/sfos-extra
 sfos-extra: $(SOUT)/linux-sailfish.bin
 	test -n "$(EXTRAS_ALL)" || { echo "EXTRAS_ALL=the extras-all folder"; exit 1; }
-	ANDROID_EXTRA=$(ANDROID_EXTRA) GBA_EXTRA=$(GBA_EXTRA) sh kit/make-sfos-extra.sh $(EXTRAS_ALL) $< $(SOUT) $(SFOS_EXTRA)
+	ANDROID_EXTRA=$(ANDROID_EXTRA) sh kit/make-sfos-extra.sh $(EXTRAS_ALL) $< $(SOUT) $(SFOS_EXTRA)
 
 sfos-copy-test:
 	SHELLS="$(or $(SHELLS),sh)" sh tests/sfos_copy_test.sh $(OUT)/sfos-copy-test

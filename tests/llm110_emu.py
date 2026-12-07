@@ -83,12 +83,11 @@ for p in made.values():
 store = os.path.join(d, "store.bin")
 sha_before = hashlib.sha256(open(store, "rb").read()).hexdigest()
 
-# the emulator helper of the ScummVM test
-code = open(os.path.join(T, "scummvm_emu.py")).read()
-code = code[code.index("class Emu:"):code.index("    def audio(self):")]
+# the emulator helper (tests/emu_session.py, once the ScummVM test's)
+code = open(os.path.join(T, "emu_session.py")).read()
 g = dict(os=os, json=json, socket=socket, subprocess=subprocess, time=time, np=np, Q=Q, B=B, W=W,
          SHOTS=SHOTS, say=say, bad=bad)
-exec(compile(code, "scummvm_emu.py", "exec"), g)
+exec(compile(code, "emu_session.py", "exec"), g)
 Emu = g["Emu"]
 
 # term's letter keyboard (as in chat_emu.py)
@@ -101,7 +100,7 @@ for r, row in enumerate(ROWS):
     for k, w in row:
         KEYS[k] = ((u * 432 // 20 + (u + w) * 432 // 20) // 2, 104 + r * 34 + 17)
         u += w
-CHAT = (357, 100)
+CHAT = (216, 100)
 
 
 def type_text(e, s):

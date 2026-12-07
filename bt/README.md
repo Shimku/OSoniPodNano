@@ -1,7 +1,7 @@
 # Bluetooth headphones (optional, untested on a real iPod)
 
-Music, Doom and the other Linux programs, and Rockbox, can play to
-Bluetooth headphones (A2DP). Off at every start; nothing touches the chip
+Music and the other Linux programs can play to Bluetooth headphones
+(A2DP). Off at every start; nothing touches the chip
 until it is switched on (Settings tile, or `bt on`).
 
 ## Parts
@@ -45,10 +45,6 @@ until it is switched on (Settings tile, or `bt on`).
   back to the wired card when the route goes away. `btpcm` applies the
   iPod's volume (the codec level and the headphone mute switch) in
   software and never lets the level above -20 dB, as for the wired output.
-- Rockbox (`rockbox/init`): if the iPod has `iOS/rockbox-bluetooth.txt`
-  with an address on its first line, the headphones are paired and
-  connected before Rockbox starts and Rockbox plays there (its read-only
-  guard allows only the FIFO); otherwise wired, as before.
 
 ## Test
 
@@ -60,8 +56,7 @@ the iPod's files still read-only; test tones reach the headphones at the
 wired volume and never above -20 dB at full volume; after a disconnect
 the sound is wired again; off holds the chip in reset, stops the programs
 and deletes them; with a made-up patch file in a test iOS image the patch
-is sent and launched and the image let go; Rockbox plays an MP3 to the
-headphones and not to the wired output; the flash file never changes.
+is sent and launched and the image let go; the flash file never changes.
 Screenshots in `$(OUT)/bt-test/shots`. It needs `mkfs.hfsplus` (hfsprogs)
 for the patch part.
 

@@ -21,19 +21,14 @@ with NANO7_BT_A2DP_OUT). Checks:
              every record and launches it, the image is mounted read-only
              and released afterwards
   flash:     the flash file is unchanged
-With ROCKBOX (rockbox-nano7.bin), also:
-  rockbox:   iOS/rockbox-bluetooth.txt names NanoPhones: the bundle pairs
-             before Rockbox starts and Rockbox's playback (A440.mp3)
-             reaches the headphones, not the wired output
 The firmware part needs mkfs.hfsplus (hfsprogs) on the computer running the
 test; without it that part is reported as not run.
-Usage: tests/bt_emu.py BUNDLE QEMU WORKDIR [ROCKBOX]
+Usage: tests/bt_emu.py BUNDLE QEMU WORKDIR
 """
-import hashlib, json, os, shutil, socket, subprocess, sys, time, wave
+import hashlib, json, os, shutil, socket, subprocess, sys, time
 import numpy as np
 
 B, Q, W = (os.path.abspath(a) for a in sys.argv[1:4])
-RB = os.path.abspath(sys.argv[4]) if len(sys.argv) > 4 else None
 T = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(os.path.join(W, "shots"), exist_ok=True)
 fails = []
@@ -178,7 +173,7 @@ try:
         bad("boot: enable %r hci %r stats %r status %r" % (en, hci, st, bst))
 
     # Settings: switch, Scan, tap the row
-    tap(e, 75, 200)
+    tap(e, 357, 100)
     if not e.wait("settings: ready", 15):
         bad("settings: did not open")
     else:
@@ -295,63 +290,6 @@ if hashlib.sha256(open(store, "rb").read()).hexdigest() != sha_before:
     bad("flash: the flash file changed")
 else:
     say("flash: unchanged")
-
-# ---------------- Rockbox ----------------
-if RB:
-    def wav(path, hz, secs, rate=44100):
-        t = np.arange(int(secs * rate)) / rate
-        v = (0.25 * 32767 * np.sin(2 * np.pi * hz * t)).astype("<i2")
-        with wave.open(path, "wb") as w:
-            w.setnchannels(2); w.setsampwidth(2); w.setframerate(rate)
-            w.writeframes(np.repeat(v[:, None], 2, axis=1).tobytes())
-
-    wav(os.path.join(src, "t.wav"), 440, 6)
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", os.path.join(src, "t.wav"),
-                    "-codec:a", "libmp3lame", "-b:a", "128k", os.path.join(src, "A440.mp3")], check=True)
-    open(os.path.join(src, "rockbox-bluetooth.txt"), "w").write(PEER + "\n")
-    rd = os.path.join(W, "rbvol")
-    rstore = make_volume(rd, ["--add", os.path.join(src, "A440.mp3") + "=Music/A440.mp3",
-                              "--add", os.path.join(src, "rockbox-bluetooth.txt") + "=iOS/rockbox-bluetooth.txt"],
-                         mb=64)
-    rsha = hashlib.sha256(open(rstore, "rb").read()).hexdigest()
-    RSBC = os.path.join(W, "rb-a2dp.sbc")
-    RCAP = os.path.join(W, "rb-audio.wav")
-    B = RB
-    g = emu_class(rstore, rd, RCAP, RSBC)
-    e = g["Emu"]()
-    try:
-        ok = wait_log(e, "bt: paired and connected: " + PEER, 120)
-        time.sleep(8)
-        listing = e.run("cd /mnt/ipod && find . -maxdepth 1 -mindepth 1 -type d | sort && cd /")
-        dirs = sorted([l.strip()[2:] for l in listing if l.strip().startswith("./")], key=str.lower)
-        e.button("spc")                          # Files
-        time.sleep(1.5)
-        e.button("spc")                          # iPod
-        time.sleep(1.5)
-        for _ in range(dirs.index("Music") if "Music" in dirs else 0):
-            e.button("down", hold=0.1)
-        e.button("spc")                          # Music
-        time.sleep(1.5)
-        e.button("spc")                          # A440.mp3
-        time.sleep(10)
-        e.shot("05-rockbox-playing")
-        e.button("spc")                          # pause
-        time.sleep(2)
-        a = sbc_pcm(RSBC)
-        s, p = tone(a, 440)
-        wired = g["captured"]()
-        ws = g["tone_run"](wired, 440)[0] if len(wired) else 0
-        if ok and s >= 4 and dbfs(p) <= -31 and ws < 0.5:
-            say("rockbox: paired before start; A440 reached the headphones (%.1f s, %.1f dBFS),"
-                " not the wired output" % (s, dbfs(p)))
-        else:
-            bad("rockbox: connected %s, headphones %.1f s %.1f dBFS, wired %.1f s" % (ok, s, dbfs(p), ws))
-    finally:
-        e.stop()
-    if hashlib.sha256(open(rstore, "rb").read()).hexdigest() != rsha:
-        bad("rockbox flash: the flash file changed")
-    else:
-        say("rockbox flash: unchanged")
 
 print("bluetooth NanoEmu test: " + ("FAIL" if fails else "PASS"))
 sys.exit(1 if fails else 0)

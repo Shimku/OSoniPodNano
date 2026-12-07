@@ -199,7 +199,6 @@ OSoniPodNano is built on the work of these people and projects:
 
 ## Licence
 
-Each source file names its licence on an SPDX-License-Identifier line: MIT ([LICENSE](LICENSE)),
-GPL-2.0 (the kernel drivers and everything else built into the Linux kernel or derived from GPL
-programs) or GPL-3.0 (the ScummVM backend). The GPL texts are in [LICENSES](LICENSES). Files
-without such a line are MIT. `vendor/iOSOniPodNano/` keeps nfzerox's MIT licence.
+Each source file names its licence on an SPDX-License-Identifier line: MIT ([LICENSE](LICENSE))
+or GPL-2.0 (the kernel drivers and everything else built into the Linux kernel or derived from GPL
+programs). The GPL text is in [LICENSES](LICENSES). Files without such a line are MIT. `vendor/iOSOniPodNano/` keeps nfzerox's MIT licence.

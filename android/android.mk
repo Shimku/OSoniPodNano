@@ -73,7 +73,7 @@ android-test: android
 
 # ---- the Linux with the Android tile: android-extra's iOS/linux.bin ----
 # Everything of the normal linux.bin ($(OUT)/initramfs.list: launcher,
-# Doom, Chat, GBA, ...) plus the Android tile (launcher built with
+# Chat, Music, ...) plus the Android tile (launcher built with
 # -DANDROID_TILE, android/tile/android.c), stage 1 as /bin/android-boot,
 # the sound bridge (android/tile/eacpipe.c) and Android's kernel parts
 # (android.config, no SELinux). PID 1 is android/tile/init, which runs the
@@ -149,11 +149,10 @@ android-tile: $(AOUT)/linux-tile.bin $(AOUT)/linux-tile-bt.bin
 # the kit (kit/android-README.txt): this linux.bin and the Mac-side image
 # tools; ANDROID_IMAGES_SUMS = sha256 of the images made by mkandroid.py here
 ANDROID_EXTRA ?= $(OUT)/android-extra
-# GBA_EXTRA: the gba-extra folder (gpSP licence and sources)
 android-extra: $(AOUT)/linux-tile.bin
 	test -n "$(EXTRAS_ALL)" || { echo "EXTRAS_ALL=the extras-all folder"; exit 1; }
 	test -n "$(ANDROID_IMAGES_SUMS)" || { echo "ANDROID_IMAGES_SUMS=sha256 list of iPod/Android/android-*.sqfs"; exit 1; }
-	GBA_EXTRA=$(GBA_EXTRA) sh kit/make-android-extra.sh $(EXTRAS_ALL) $< $(ANDROID_IMAGES_SUMS) $(ANDROID_EXTRA)
+	sh kit/make-android-extra.sh $(EXTRAS_ALL) $< $(ANDROID_IMAGES_SUMS) $(ANDROID_EXTRA)
 
 # Test of kit/copy-android.sh on a stand-in iPod folder with stand-in
 # kits (seconds): refusals, copy, undo back to the extras byte for byte

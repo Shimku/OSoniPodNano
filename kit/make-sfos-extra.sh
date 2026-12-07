@@ -10,7 +10,7 @@
 # SOUT the folder with nemo-nano.tar.xz and sailfish.sqfs (the tested
 # image: its SHA-256 goes in for the Mac build to compare with).
 # Also needs ANDROID_EXTRA (its SHA256SUMS.txt: copy-sfos.sh accepts the
-# Android kit's linux.bin) and GBA_EXTRA (gpSP's licence).
+# Android kit's linux.bin).
 set -eu
 EA=$(cd "$1" && pwd)
 BIN=$2
@@ -18,7 +18,7 @@ SO=$(cd "$3" && pwd)
 OUT=$4
 HERE=$(cd "$(dirname "$0")" && pwd)
 S=$(cd "$HERE/../sailfish" && pwd)
-: "${ANDROID_EXTRA:?ANDROID_EXTRA=the android-extra folder}" "${GBA_EXTRA:?GBA_EXTRA=the gba-extra folder}"
+: "${ANDROID_EXTRA:?ANDROID_EXTRA=the android-extra folder}"
 (cd "$EA" && sha256sum -c --quiet SHA256SUMS.txt) || { echo "extras-all is damaged"; exit 1; }
 (cd "$ANDROID_EXTRA" && sha256sum -c --quiet SHA256SUMS.txt) || { echo "android-extra is damaged"; exit 1; }
 [ "$(sha256sum "$SO/nemo-nano.tar.xz" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$S/nemo-nano.sha256")" ] || {
@@ -34,9 +34,6 @@ cp "$S/mac/make-sailfish-image.sh" "$S/mksfos.py" "$S/debs.lock" "$S/nemo-nano.s
 (cd "$SO" && echo "$(sha256sum sailfish.sqfs | cut -d' ' -f1)  iPod/Sailfish/sailfish.sqfs") > "$OUT/mac/IMAGE-SHA256SUMS.txt"
 cp -R "$EA/LICENSES/." "$OUT/LICENSES/"
 cp "$EA/SOURCES.txt" "$OUT/LICENSES/sources/extras-all-SOURCES.txt"
-mkdir -p "$OUT/LICENSES/GBA"
-cp "$GBA_EXTRA"/LICENSES/GBA/gpSP-* "$OUT/LICENSES/GBA/"
-cp "$GBA_EXTRA/SOURCES.txt" "$OUT/LICENSES/sources/gba-extra-SOURCES.txt"
 cp "$S"/licenses/* "$OUT/LICENSES/sailfish/"
 cp "$S/patches/lipstick-1.0-nano.patch" "$OUT/LICENSES/sources/"
 cp "$HERE/sfos-README.txt" "$OUT/README.txt"

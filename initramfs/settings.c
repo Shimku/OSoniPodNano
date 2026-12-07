@@ -195,7 +195,7 @@ static void draw(int busy)
 		if (!ndevs)
 			ui_text(24, ROW_Y + 7, "Tap Scan, with the headphones in pairing mode.", 1, C_DIM, 0);
 	} else {
-		ui_text(20, 150, "Headphones: Music, Doom and Rockbox play there", 1, C_DIM, 392);
+		ui_text(20, 150, "Headphones: Music and play use them", 1, C_DIM, 392);
 		ui_text(20, 162, "while connected. Same -20 dB volume ceiling.", 1, C_DIM, 392);
 		ui_text(20, 174, "Pairings are kept in RAM only (gone at restart).", 1, C_DIM, 392);
 		ui_text(20, 186, "Untested on a real iPod.", 1, C_DIM, 300);
@@ -269,7 +269,7 @@ int main(void)
 		ioctl(tty, KDSETMODE, KD_GRAPHICS);
 	signal(SIGUSR1, on_sig);
 	signal(SIGUSR2, on_sig);
-	f = fopen("/tmp/term.pid", "w");	/* doom or paint from the serial shell pause us */
+	f = fopen("/tmp/term.pid", "w");	/* paint from the serial shell pauses us */
 	if (f) {
 		fprintf(f, "%d\n", getpid());
 		fclose(f);

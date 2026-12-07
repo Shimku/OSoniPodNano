@@ -63,7 +63,7 @@ for r, row in enumerate(ROWS):
     for k, w in row:
         KEYS[k] = ((u * 432 // 20 + (u + w) * 432 // 20) // 2, 104 + r * 34 + 17)
         u += w
-CHAT = (357, 100)
+CHAT = (216, 100)
 
 
 def load_emu(bundle, work, store, vol, icount=False):

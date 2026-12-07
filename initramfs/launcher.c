@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * launcher: the home screen of Linux on the iPod nano. Held sideways
- * (Home on the right), ten tiles in four rows: Shell, Story, Doom /
- * Music, Paint, Chat / Quake, ScummVM, GBA / Settings.
+ * (Home on the right), six tiles in two rows: Shell, Story, Music /
+ * Paint, Chat, Settings.
  * A tap opens one; each comes back here when it ends, and holding Power
  * for 1 second closes any of them (run()):
  *   Shell  term, the on-screen shell (Home goes back)
  *   Story  term running story (Play or Home goes back)
- *   Doom   doom (quit from its menu)
  *   Music  music (Home goes back)
  *   Paint  paint (Power goes back)
  *   Chat   term running llm (Home goes back)
- *   Quake  quake (quit from its menu)
- *   ScummVM  scummvm (quit from ScummVM's menu: Power)
- *   GBA    gba, the Game Boy Advance (Quit in its menu: Power)
  *   Settings  settings: the USB serial console switch (Home goes back)
  *   Android   android (android-extra's linux.bin only, built with
  *             -DANDROID_TILE: android/tile/android.c; Home goes back)
@@ -22,7 +18,7 @@
  * The top line shows the time since start, free memory, the headphone
  * level and whether the iPod's files are there.
  * Like term, it stops drawing on SIGUSR1 and draws again on SIGUSR2
- * (/tmp/term.pid), so doom and paint started from the serial shell can
+ * (/tmp/term.pid), so paint started from the serial shell can
  * use the screen.
  */
 #include <errno.h>
@@ -50,20 +46,16 @@ static const struct tile tiles[] = {
 	{ "Shell", "commands", 0xff2d6a4fu, { "term", NULL } },
 	{ "Story", "tiny stories", 0xff5a4fcfu,
 	  { "term", "sh", "-c", "story; printf '\\nPlay, back key or hold Power 1 s: back\\n'; read x", NULL } },
-	{ "Doom", "Freedoom", 0xffb02e26u, { "doom", NULL } },
 	{ "Music", "iPod songs", 0xffd9480fu, { "music", NULL } },
 	{ "Paint", "draw", 0xff1f6feb, { "paint", NULL } },
 	{ "Chat", "questions + stories", 0xff0f7b6cu, { "term", "llm", NULL } },
-	{ "Quake", "LibreQuake", 0xff7a4a1eu, { "quake", NULL } },
-	{ "ScummVM", "adventures", 0xff2c5d8au, { "scummvm", NULL } },
-	{ "GBA", "Game Boy Adv.", 0xff6a3fa0u, { "gba", NULL } },
 	{ "Settings", "USB, Bluetooth", 0xff57606au, { "settings", NULL } },
 #ifdef ANDROID_TILE
 	{ "Android", "from the iPod", 0xff2f7d4fu, { "android", NULL } },
 #endif
 #ifdef SAILFISH_TILE
 #ifndef ANDROID_TILE
-#error "the Sailfish tile is tile 11: build with -DANDROID_TILE too"
+#error "the Sailfish tile is tile 7: build with -DANDROID_TILE too"
 #endif
 	{ "Sailfish", "Nemo, portrait", 0xff12606au, { "sailfish", NULL } },
 #endif
@@ -93,7 +85,7 @@ static void own_screen(void)
 	}
 }
 
-/* tiles: four rows of three ("Settings", the longest name, is 128 px at
+/* tiles: rows of three ("Settings", the longest name, is 128 px at
  * 16 px a letter), between the top bar and the line at the bottom */
 #define TW 134
 #define TH 48
@@ -137,71 +129,46 @@ static void icon(int i, int cx, int cy)
 		for (int k = 0; k < 4; k++)
 			ui_rect(cx + H(-11), cy + H(-11 + k * 7), HS(k == 3 ? 12 : 22), HS(3), tiles[1].colour);
 		break;
-	case 2:		/* crosshair */
-		ui_round(cx + H(-16), cy + H(-16), HS(32), HS(32), HS(16), w);
-		ui_round(cx + H(-12), cy + H(-12), HS(24), HS(24), HS(12), tiles[2].colour);
-		ui_rect(cx + H(-20), cy + H(-2), HS(40), HS(4), w);
-		ui_rect(cx + H(-2), cy + H(-20), HS(4), HS(40), w);
-		break;
-	case 3:		/* two notes */
+	case 2:		/* two notes */
 		ui_round(cx + H(-18), cy + H(6), HS(14), HS(10), HS(5), w);
 		ui_round(cx + H(6), cy + H(2), HS(14), HS(10), HS(5), w);
 		ui_rect(cx + H(-7), cy + H(-16), HS(3), HS(26), w);
 		ui_rect(cx + H(17), cy + H(-20), HS(3), HS(26), w);
 		ui_rect(cx + H(-7), cy + H(-20), HS(27), HS(5), w);
 		break;
-	case 4:		/* dots of colour */
+	case 3:		/* dots of colour */
 		ui_round(cx + H(-18), cy + H(-8), HS(12), HS(12), HS(6), 0xffffd040u);
 		ui_round(cx + H(-4), cy + H(-16), HS(12), HS(12), HS(6), 0xff40d0ffu);
 		ui_round(cx + H(8), cy + H(-4), HS(12), HS(12), HS(6), 0xffff6080u);
 		ui_round(cx + H(-6), cy + H(6), HS(12), HS(12), HS(6), 0xff80ff80u);
 		break;
-	case 5:		/* a speech bubble with three dots */
+	case 4:		/* a speech bubble with three dots */
 		ui_round(cx + H(-22), cy + H(-16), HS(44), HS(28), HS(10), w);
 		for (int k = 0; k < 8; k++)
 			ui_rect(cx + H(-12 + k), cy + H(10), HS(8 - k), HS(2), w), ui_rect(cx + H(-12), cy + H(10 + k), HS(8 - k), HS(1), w);
 		for (int k = 0; k < 3; k++)
-			ui_round(cx + H(-13 + k * 10), cy + H(-5), HS(6), HS(6), HS(3), tiles[5].colour);
+			ui_round(cx + H(-13 + k * 10), cy + H(-5), HS(6), HS(6), HS(3), tiles[4].colour);
 		break;
-	case 6:		/* a ring with a nail through it */
-		ui_round(cx + H(-18), cy + H(-18), HS(36), HS(36), HS(18), w);
-		ui_round(cx + H(-12), cy + H(-12), HS(24), HS(24), HS(12), tiles[6].colour);
-		ui_rect(cx + H(-3), cy + H(-22), HS(6), HS(36), w);
-		for (int k = 0; k < 6; k++)
-			ui_rect(cx + H(-3 + k / 2), cy + H(14 + k), HS(6 - k), HS(1), w);
-		break;
-	case 7:		/* a mouse pointer */
-		for (int k = 0; k < 11; k++)
-			ui_rect(cx - 5, cy - 10 + k, k + 1, 1, w);
-		ui_rect(cx - 1, cy, 3, 6, w);
-		break;
-	case 8:		/* a game pad: a cross on the left, two buttons on the right */
-		ui_round(cx + H(-24), cy + H(-12), HS(48), HS(24), HS(10), w);
-		ui_rect(cx + H(-17), cy + H(-2), HS(14), HS(4), tiles[8].colour);
-		ui_rect(cx + H(-12), cy + H(-7), HS(4), HS(14), tiles[8].colour);
-		ui_round(cx + H(6), cy + H(0), HS(7), HS(7), HS(3), tiles[8].colour);
-		ui_round(cx + H(13), cy + H(-7), HS(7), HS(7), HS(3), tiles[8].colour);
-		break;
-	case 9:		/* a switch */
+	case 5:		/* a switch */
 		ui_round(cx + H(-22), cy + H(-10), HS(44), HS(20), HS(10), w);
-		ui_round(cx + H(2), cy + H(-7), HS(14), HS(14), HS(7), tiles[9].colour);
+		ui_round(cx + H(2), cy + H(-7), HS(14), HS(14), HS(7), tiles[5].colour);
 		break;
 #ifdef ANDROID_TILE
-	case 10:	/* a robot head: a half dome with two eyes and antennae */
+	case 6:		/* a robot head: a half dome with two eyes and antennae */
 		ui_round(cx + H(-18), cy + H(-12), HS(36), HS(32), HS(16), 0xff3ddc84u);
-		ui_rect(cx + H(-18), cy + H(4), HS(36), HS(16), tiles[10].colour);
-		ui_round(cx + H(-9), cy + H(-4), HS(6), HS(6), HS(3), tiles[10].colour);
-		ui_round(cx + H(4), cy + H(-4), HS(6), HS(6), HS(3), tiles[10].colour);
+		ui_rect(cx + H(-18), cy + H(4), HS(36), HS(16), tiles[6].colour);
+		ui_round(cx + H(-9), cy + H(-4), HS(6), HS(6), HS(3), tiles[6].colour);
+		ui_round(cx + H(4), cy + H(-4), HS(6), HS(6), HS(3), tiles[6].colour);
 		ui_rect(cx + H(-14), cy + H(-20), HS(3), HS(8), 0xff3ddc84u);
 		ui_rect(cx + H(11), cy + H(-20), HS(3), HS(8), 0xff3ddc84u);
 		break;
 #endif
 #ifdef SAILFISH_TILE
-	case 11:	/* a fish: a body, a tail and an eye */
+	case 7:		/* a fish: a body, a tail and an eye */
 		ui_round(cx + H(-20), cy + H(-10), HS(30), HS(20), HS(10), w);
 		for (int k = 0; k < 6; k++)
 			ui_rect(cx + H(10 + k * 2), cy + H(-2 - k * 2), HS(4), HS(4 + k * 4), w);
-		ui_round(cx + H(-12), cy + H(-4), HS(5), HS(5), HS(2), tiles[11].colour);
+		ui_round(cx + H(-12), cy + H(-4), HS(5), HS(5), HS(2), tiles[7].colour);
 		break;
 #endif
 	}

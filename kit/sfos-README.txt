@@ -41,7 +41,7 @@ WHAT IS IN THIS FOLDER
   else), keeps a copy on the Mac of anything it replaces, and takes
   everything off again (--undo).
 - iPod/iOS/linux.bin (6.2 MB): the Android kit's Linux (everything from
-  extras-all, the GBA tile, the Android tile) plus the Sailfish tile. It
+  extras-all and the Android tile) plus the Sailfish tile. It
   replaces the iPod's linux.bin while you test. The Android tile still
   works with it.
 - mac/make-sailfish-image.sh: makes the Sailfish image on this Mac

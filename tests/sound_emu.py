@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""NanoEmu test of the headphone output (kernel/arch/arm/mach-nano7/audio.c),
-play/vol (sound/play.c) and Doom's sound (doom/doom_sound.c).
+"""NanoEmu test of the headphone output (kernel/arch/arm/mach-nano7/audio.c)
+and play/vol (sound/play.c).
 
 NanoEmu's I2S model writes what the DMA sends to I2S0 into a WAV file
 (machine option audio-out=); its codec model logs the register writes. The
 test makes its own sounds (tones; nothing copyrighted), puts them on the
-emulated iPod with the Freedoom WAD, boots Linux once and checks:
+emulated iPod, boots Linux once and checks:
   card:   the driver finds the codec, the card and its controls are there,
           the level starts at -36 dB and its ceiling is -20 dB
   tone:   play -t 1000 2 comes out as 2 s of 1000 Hz at -12 dBFS
@@ -15,17 +15,14 @@ emulated iPod with the Freedoom WAD, boots Linux once and checks:
           the -20 dB code (0x6c), never more; -60 dB writes 0x49
   keys:   Vol+ (as term sends it) and + during playback: +4 dB
   idle:   the codec is muted when nothing plays
-  doom:   a Doom demo with music only, then with effects only: both sound
-          (music has its notes, effects are noise-like), no underruns
-          reported; the timing of the music and mixing per period is logged
   flash:  the flash file is unchanged
-Usage: tests/sound_emu.py BUNDLE QEMU FREEDOOM_DIR WORKDIR
+Usage: tests/sound_emu.py BUNDLE QEMU WORKDIR
 WORKDIR/audio.wav keeps the whole capture; WORKDIR/shots has screenshots.
 """
 import hashlib, json, os, shutil, socket, struct, subprocess, sys, time, wave
 import numpy as np
 
-B, Q, FD, W = (os.path.abspath(a) for a in sys.argv[1:5])
+B, Q, W = (os.path.abspath(a) for a in sys.argv[1:4])
 T = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(os.path.join(W, "shots"), exist_ok=True)
 CAP = os.path.join(W, "audio.wav")
@@ -64,7 +61,6 @@ subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", raw, "-codec:a", "li
 
 d = os.path.join(W, "vol")
 subprocess.run([sys.executable, os.path.join(T, "nand_store.py"), d, "--mb", "64",
-                "--add", os.path.join(FD, "freedoom1.wad") + "=Apps/Data/Doom/freedoom1.wad",
                 "--add", wav_path + "=Music/tone660.wav", "--add", mp3_path + "=Music/tone880.mp3"],
                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 os.unlink(os.path.join(d, "volume.img"))
@@ -279,29 +275,6 @@ try:
     else:
         bad("idle: not muted after playing")
 
-    # doom: music only, then effects only
-    for tag, opt, secs in (("music", "-nosfx", 25), ("effects", "-nomusic", 25)):
-        n0 = len(captured())
-        e.run("doom %s -playdemo demo1 >/tmp/d.txt 2>&1 & sleep %d; kill $!; sleep 3; cat /tmp/d.txt | grep -e sound -e frames"
-              % (opt, secs), 120)
-        time.sleep(1)
-        a = part(n0)
-        f, pk, ln, flat = analyse(a)
-        rms = float(np.sqrt((a ** 2).mean())) if len(a) else 0
-        say("doom %s: %.1f s captured, peak %d, rms %.0f, main %.0f Hz, flatness %.3f"
-            % (tag, ln, pk, rms, f, flat))
-        if ln < 5 or rms < 100:
-            bad("doom %s: (nearly) silent" % tag)
-        np.save(os.path.join(W, "doom-%s.npy" % tag), a.astype("<i2"))
-    e.shot("02-doom-demo")
-    lines = [l.strip() for l in e.lines() if l.startswith("doom:")]
-    for l in lines:
-        say(l)
-    if not any("sound on" in l for l in lines):
-        bad("doom: no 'sound on'")
-    under = [l for l in lines if "underruns" in l and not l.endswith(" 0 underruns")]
-    if under:
-        say("note: " + "; ".join(under))
 finally:
     e.stop()
 

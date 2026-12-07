@@ -2,7 +2,7 @@
 
 Longer notes on how the pieces work: the bundle, each driver, the start-up
 code, Chat, the tests, and the optional extras of the full `make` bundle
-(Doom, Quake, ScummVM, Game Boy Advance, Bluetooth). They grew with the
+(Bluetooth). They grew with the
 work, so they go into more detail than most people need. BUILDING.md has
 the short version.
 
@@ -48,17 +48,13 @@ in this repository:
 | busybox | 1.37.0 | shell and tools (static) |
 | Tiny LLM (`tllm.c`, `tllm.h`, `mkmodel.py`) | nano7kit, fixed commit, MIT | the `story` program |
 | stories260K model and tokenizer | karpathy/tinyllamas, fixed commit, MIT | the `story` program (about 1 MB) |
-| doomgeneric | ozkl/doomgeneric, fixed commit, GPL-2.0 | the `doom` program |
-| Freedoom | 0.13.0 release zip, BSD-3-Clause (sha256 as in the project's signed CHECKSUM file) | `make freedoom`: the WAD for the iPod and the tests; not in the bundle |
 | minimp3 (`minimp3.h`) | lieff/minimp3, fixed commit, CC0 | MP3 decoding in `play` and `music` |
 | minimp4 (`minimp4.h`) | lieff/minimp4, fixed commit, CC0 | reading MP4/M4A files in `play` and `music` |
 | FAAD2 (`libfaad` only) | 2.11.4 release tag, GPL-2.0-or-later | AAC decoding (fixed point) in `play` and `music` |
 | zlib (the inflate part) | 1.3.1 release, zlib licence | unpacking the iPod's compressed `iTunesCDB` in `music` |
-| Chocolate Doom | 3.1.1 release tag, GPL-2.0 (only `i_oplmusic.c`, `midifile.c`, and the Nuked OPL3 emulator `opl3.c` with `opl_queue.c`) | Doom's music |
-| ScummVM | 2026.4.0 release, GPL-3.0-or-later (only the Sky, Queen, Lure and Drascula engines and what they need) | the `scummvm` tile (packed with xz, unpacked into RAM while a game runs) |
 
 Licences: the programs that use FAAD2 (`play`, `music`) are GPL-2.0-or-later
-as a whole, like the kernel and Doom parts already are; FAAD2's README
+as a whole, like the kernel already is; FAAD2's README
 forbids non-GPL use, so this stays a GPL branch. fdk-aac is not used: its
 licence (the Fraunhofer FDK AAC licence) is not a free software licence.
 
@@ -72,10 +68,7 @@ for byte, and the tests and the kit use the same file.
 `LINUX_DL=/some/folder` reuses tarballs that are already downloaded. The
 whole build (musl, busybox, kernel) takes a few minutes; the kernel alone
 about 45 seconds. `tools/musl-cc` turns the bare-metal compiler into a
-Linux one for musl (no separate Linux toolchain is needed); `tools/musl-c++`
-does the same for C++ (ScummVM), with GCC's own `libsupc++` for `new`,
-`delete` and the other run-time support, and `tools/musl-cxxrt.c` for the two
-things that library expects from a C library besides musl.
+Linux one for musl (no separate Linux toolchain is needed).
 
 ## What is in the bundle
 
@@ -207,14 +200,13 @@ serial console and the home screen on the iPod's screen (if the home screen
 fails three times in a row, `term` instead).
 
 - `launcher` (`initramfs/launcher.c`): the home screen, held sideways (Home
-  on the right), with ten tiles in four rows: Shell, Story, Doom; Music,
-  Paint, Chat; Quake, ScummVM, GBA; Settings. A tap starts the program,
-  and the home screen comes back when it ends (Shell, Story, Chat, Music
-  and Settings: Home; Paint: Power; Doom and Quake: quit from their menus;
-  ScummVM and GBA: Quit in their menus, on Power).
+  on the right), with six tiles in two rows: Shell, Story, Music; Paint,
+  Chat, Settings. A tap starts the program, and the home screen comes back
+  when it ends (Shell, Story, Chat, Music and Settings: Home; Paint:
+  Power).
   The top line shows the time since start, free memory, the headphone level
   and whether the iPod's files are there. Like `term`, it hands the screen
-  over to `doom` or `paint` started from the serial shell (`/tmp/term.pid`,
+  over to `paint` started from the serial shell (`/tmp/term.pid`,
   SIGUSR1/SIGUSR2). `initramfs/ui.h` has the drawing and touch helpers it
   shares with `music`.
 
@@ -235,7 +227,7 @@ fails three times in a row, `term` instead).
   from it word by word; each answer ends with its tokens per second. It
   uses the biggest Tiny LLM model file in `Apps/Data/TinyLLM/` on the iPod
   (read-only) that fits the low-memory rule (model file + its work memory
-  + 6 MB to spare, all free before loading, the same spare as Doom; see
+  + 6 MB to spare, all free before loading; see
   "Chat" below), names the ones it skips, and otherwise the 260K model built
   in. If a model was asked for (`llm -m FILE`) or none of the iPod's fits,
   a full-screen "Not enough memory" page gives the numbers (Play: use the
@@ -279,44 +271,6 @@ fails three times in a row, `term` instead).
 - `vol [DB|+|-]`: shows or sets the headphone level.
   `sound/nanosnd.h` is the small ALSA client both use (the kernel's ioctls
   directly, no alsa-lib).
-
-### Doom
-
-`doom` (`doom/doom_nano7.c`, GPL-2.0, with doomgeneric) plays Freedoom.
-The game data (28.8 MB) stays on the iPod: copy `freedoom1.wad` (or
-`freedoom2.wad`) from `make freedoom` (`$(OUT)/freedoom/`) into
-`Apps/Data/Doom/` on the iPod; Linux reads it through the read-only flash
-driver. No id Software WAD is used or looked for. Held sideways, Home on
-the right, the picture scaled to 384 x 240:
-
-| Control | In the game | In the menus |
-|---|---|---|
-| touch, left two thirds | a stick from where the finger lands: up/down forward/back, left/right turn, far = run | up/down moves |
-| touch, right third | fire | select |
-| Play/Pause | fire | select |
-| Volume + | use (doors, switches) | "yes" |
-| Volume - | next weapon | |
-| Power | menu | back out |
-| Home | map; held 2 s: back to the iPod | |
-
-Before the game, `doom` checks the WAD (its structure, then the size and
-CRC-32 of the Freedoom 0.13.0 file, with a progress bar) and the free
-memory (Doom's 16 MB plus 6 MB), and shows a plain screen instead of
-starting when the WAD is missing, damaged or another version, or memory is
-short; Doom's own fatal errors also go on the screen. Any button then goes
-back to the shell. `doom -iwad FILE` plays another WAD (structure check
-only). Settings and saved games are kept in `/tmp/doom` (memory), so they
-are gone after a restart; nothing is written to the iPod.
-
-Sound (`doom/doom_sound.c`): the sound effects from the WAD are mixed
-there (8-bit DMX sounds, Doom's volume and stereo position). The music is
-played the way Doom played it on an AdLib or Sound Blaster card: Chocolate
-Doom's OPL music player reads the WAD's MUS songs and its GENMIDI
-instruments and drives the Nuked OPL3 chip emulator (both GPL-2.0, fetched
-at build time; `doom/choc_compat.h` fits them to doomgeneric's headers).
-If the music alone takes more than 60% of the time on the iPod, `doom`
-turns the music off by itself and keeps the effects. `doom -nomusic`,
-`-nosfx` and `-nosound` work as in Doom.
 
 ### Chat (Tiny LLM)
 
@@ -460,15 +414,6 @@ on the computer against the volume (`tests/app_volmap.py`), boots with the
 app's map, and checks that `story` tells a story with the model stored on
 the emulated iPod.
 
-`make doom-test` (NanoEmu, about 5 minutes, screenshots in
-`$(OUT)/doom-test/shots`): with `freedoom1.wad` on the emulated iPod, the
-title and demo, the menu, a new game, moving with the touch stick, firing,
-using, the map, quitting from the menu back to the shell (flash file
-unchanged); with memory taken until just enough is left, the three largest
-maps of the WAD load and run; with less, the "Not enough memory" screen;
-no WAD, a WAD with 16 bytes changed, a cut WAD and a damaged lump
-directory each give their screen.
-
 `make sound-test` (NanoEmu, about 5 minutes; needs numpy and ffmpeg with
 libmp3lame for its test MP3): NanoEmu's I2S model writes everything the
 DMA sends into a WAV file, and the test checks that the codec is found,
@@ -476,9 +421,8 @@ the level starts at -36 dB with a -20 dB ceiling, a 2 s 1000 Hz test
 tone, a 22050 Hz mono WAV and a 44.1 kHz MP3 with an ID3 tag (made by the
 test, read from the emulated iPod) come out at the right length,
 frequency and level with no gaps, `vol 0` ends at -20 dB in the codec's
-registers, Vol+ during playback, the codec muted when idle, and a Doom
-demo with music only and effects only (both heard, no underruns). The
-flash file is unchanged. The capture and a spectrogram are kept in
+registers, Vol+ during playback, and the codec muted when idle. The flash
+file is unchanged. The capture and a spectrogram are kept in
 `$(OUT)/sound-test/`.
 
 `make launcher-test` (NanoEmu, about 2 minutes; needs numpy, Pillow and
@@ -489,8 +433,8 @@ documented layout (compressed, with a playlist section to skip, an
 accented title and nine songs whose files are missing), and the same
 library as a plain `iTunesDB`. No real music files are used or kept. It
 checks: the home screen comes up; `music --list` reads both libraries in
-the right order; the Shell, Paint, Story, Doom (no WAD) and Settings (USB
-off) tiles open and come back; in Music the list scrolls, a tap plays MP3, M4A and WAV one
+the right order; the Shell, Paint, Story and Settings (USB off) tiles open
+and come back; in Music the list scrolls, a tap plays MP3, M4A and WAV one
 after the other (right tone, 3.0 s each to 10 ms, no jumps, in NanoEmu's
 capture), the missing ones are skipped, Play pauses (codec muted) and
 plays again, twelve Vol+ presses stop at -20 dB in the codec's registers,
@@ -584,55 +528,6 @@ controller.
 
 Settings has a Bluetooth card (off at every start): switch, Scan, tap a
 device to pair and connect. While headphones are connected, programs play
-to them (same volume, same ear-safety ceiling); Rockbox too, with
-`iOS/rockbox-bluetooth.txt`. Pairings are in RAM only; the chip's patch
+to them (same volume, same ear-safety ceiling). Pairings are in RAM only; the chip's patch
 file is read read-only from an iOS image on the iPod. Details, the test
 (`make bt-test`) and what is untested: `bt/README.md`.
-
-## Quake (game data optional, untested on a real iPod)
-
-The Quake tile runs `quake` (`quake/`, GPL-2.0: the quakegeneric engine,
-id Software's 1996 software renderer, fetched at build time) at the
-screen's own 432 x 240, sideways, with a touch stick, touch buttons and
-the iPod's buttons. Game data stays on the iPod and is only read:
-LibreQuake 0.09-beta (free: BSD-3 art and sounds, GPL-2.0 game code; `make
-librequake`) in `Apps/Data/Quake/LibreQuake/`, or your own
-`Apps/Data/Quake/id1/pak0.pak`, which is not in this repository or any
-kit. Settings and saved games go to `/tmp/quake` (RAM). Needs 22 MB free
-(fits with Bluetooth on or off); otherwise a "Not enough memory" page.
-Details, the controls, the test (`make quake-test`) and the speed numbers:
-`quake/README.md`.
-
-## ScummVM (freeware games optional, untested on a real iPod)
-
-The ScummVM tile runs `scummvm` (`scummvm/`): ScummVM 2026.4.0 (GPL-3.0,
-downloaded and checked at build time) built with only four engines and
-none of the optional libraries, with our own backend for the iPod's screen,
-touch panel, buttons and sound. It plays the four freeware adventures that
-scummvm.org distributes (Beneath a Steel Sky, Flight of the Amazon Queen,
-Lure of the Temptress, Drascula; `make scummvm-games`), which stay on the
-iPod in `Apps/Data/ScummVM/` and are only read; they are not in this
-repository. Touch is the mouse (tap: walk or use; press and hold: right
-click; slide: move the pointer); Power opens ScummVM's menu (save, load,
-quit). Saved games and settings go to `/tmp/scummvm` (RAM). The program is
-kept packed in the RAM disk (1.1 MB) and unpacked into RAM only while a
-game runs, so Chat's 42M model still fits with Bluetooth off. Each game
-needs 11 to 18 MB free (fits with Bluetooth on or off); otherwise a "Not
-enough memory" page. Details, the test (`make scummvm-test`) and the speed
-numbers: `scummvm/README.md`.
-
-## Game Boy Advance (freely licensed games bundled, untested on a real iPod)
-
-The GBA tile runs `gba` (`gba/`): gpSP (GPL-2.0, downloaded and checked at
-build time) with its ARM recompiler and its open-source BIOS (no Nintendo
-files), and our own front end for the iPod's screen (the picture at 1.5
-times, 360 x 240), touch panel (left half: a D-pad you slide on; right
-half: B and A; the side strips: L and R), buttons (Volume +/-: A/B; Play:
-Start; Power: the menu with Select, save state, load state and Quit) and
-sound. Two freely licensed games come in the kit's extra, not in this
-repository: CASCADE7 (MIT, `make gba-games`) and our own check program
-(`gba/check`). Your own `.gba` files can go in `Apps/Data/GBA/` too; they
-are only read, and a game larger than the free memory is read from the
-iPod as needed. Saves go to `/tmp/gba` (RAM). Needs 13 MB free (fits with
-Bluetooth on or off). Details, the test (`make gba-test`) and the speed
-estimate: `gba/README.md`.

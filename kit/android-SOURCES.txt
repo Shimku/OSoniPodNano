@@ -4,11 +4,10 @@ iPod/iOS/linux.bin
   github.com/Shimku/OSoniPodNano: "make android-tile" (android/android.mk). The Android tile
   is android/tile/ (android.c, eacpipe.c, init), the start of Android is
   android/rootfs/init, the kernel settings android/kernel/android.config.
-  Everything else is as in extras-all (LICENSES/sources/extras-all-SOURCES.txt)
-  plus the GBA tile from branch cursor/linux-gba
-  (LICENSES/sources/gba-extra-SOURCES.txt, LICENSES/GBA/). Each program keeps its
+  Everything else is as in extras-all (LICENSES/sources/extras-all-SOURCES.txt).
+  Each program keeps its
   own licence: Linux, busybox, Doom and Quake GPL-2.0; ScummVM
-  GPL-3.0-or-later; gpSP GPL-2.0-or-later; the Bluetooth programs as in
+  GPL-3.0-or-later; the Bluetooth programs as in
   LICENSES/bluetooth/; musl MIT; the launcher, the Android tile and
   eacpipe GPL-2.0 (as marked in each file).
 

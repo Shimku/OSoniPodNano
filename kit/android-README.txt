@@ -48,8 +48,7 @@ WHAT IS IN THIS FOLDER
   nothing else), keeps a copy on the Mac of anything it replaces, and
   takes everything off again (--undo), back to the extras exactly.
 - iPod/iOS/linux.bin (6.2 MB): Linux with everything from extras-all
-  plus the GBA tile (its games are in gba-extra; without them the tile
-  says there are none) and the Android tile. It replaces the extras'
+  plus the Android tile. It replaces the extras'
   linux.bin while you test.
 - mac/make-android-images.sh: makes the Android images on this Mac
   (mkandroid.py and dexpatch.py do the work; files/ has the iPod's

@@ -15,16 +15,15 @@ the "copy route"; no install, restore or firmware step).
                                  nanort and Linux rows, storage map for Linux)
       iPod/iOS/nanort.bin        nanort with the 42M Tiny LLM
       iPod/iOS/linux.bin         this folder's build (make)
-      iPod/Apps/Data/Doom/freedoom1.wad          Freedoom 0.13.0 (BSD)
       iPod/Apps/Data/TinyLLM/tllm42M-4bit.bin    for Chat (tinyllamas, MIT)
       extras/test-screen/nanort.bin              nanort's test screen
-      LICENSES/                  Freedoom's COPYING and CREDITS, the models'
-                                 MIT licence, where the sources are
+      LICENSES/                  the models' MIT licence, where the
+                                 sources are
 
 `make kit KIT=folder TLLM_MODELS=folder-with-tllm42M.bin` makes the Linux
-part (linux.bin, the WAD, the 4-bit model, LICENSES, the script). The iOS
+part (linux.bin, the 4-bit model, LICENSES, the script). The iOS
 app and nanort.bin come from their own branches (see SOURCES.txt). None
-of the models or game data is kept in this repository.
+of the models is kept in this repository.
 
 `copy-to-ipod.sh` (POSIX sh, runs with the Mac's /bin/sh):
 - refuses unless `./start nabase backup` (nano7kit) finished in the last 2

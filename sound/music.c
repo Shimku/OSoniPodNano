@@ -533,7 +533,7 @@ int main(int argc, char **argv)
 		ioctl(tty, KDSETMODE, KD_GRAPHICS);
 	signal(SIGUSR1, on_sig);
 	signal(SIGUSR2, on_sig);
-	f = fopen("/tmp/term.pid", "w");	/* doom or paint from the serial shell pause us */
+	f = fopen("/tmp/term.pid", "w");	/* paint from the serial shell pauses us */
 	if (f) {
 		fprintf(f, "%d\n", getpid());
 		fclose(f);

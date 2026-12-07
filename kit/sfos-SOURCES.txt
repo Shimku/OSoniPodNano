@@ -7,10 +7,9 @@ iPod/iOS/linux.bin
   -DSAILFISH_TILE) and the Sailfish tile itself (sailfish/tile/sailfish.c).
   Sailfish starts through the Android tile's PID 1 and stage 1, unchanged
   (android/tile/init, android/rootfs/init). Everything else is as in
-  extras-all (LICENSES/sources/extras-all-SOURCES.txt) plus the GBA tile
-  (LICENSES/sources/gba-extra-SOURCES.txt, LICENSES/GBA/). Each program
+  extras-all (LICENSES/sources/extras-all-SOURCES.txt). Each program
   keeps its own licence: Linux, busybox, Doom and Quake GPL-2.0; ScummVM
-  GPL-3.0-or-later; gpSP GPL-2.0-or-later; the Bluetooth programs as in
+  GPL-3.0-or-later; the Bluetooth programs as in
   LICENSES/bluetooth/; musl MIT; the launcher, the Android and Sailfish
   tiles and eacpipe GPL-2.0 (as marked in each file).
 
