@@ -124,11 +124,16 @@ run in the emulator so far. See
 - **Mac:** the kit builds the Android and Sailfish images on your Mac from Google's and Jolla's
   downloads, checked against known SHA-256 sums. Neither this repo nor the kit contains their
   files.
+- **Linux (untested):** the kit is shell scripts and Python, so it should work there too, and
+  NanoApps installs from Linux with its own `./start`. You need `python3`, `curl`,
+  `squashfs-tools` and `e2fsprogs`, and you tell the copy scripts where the iPod is mounted, for
+  example `IPOD_VOLUME=/media/$USER/IPOD sh copy-os-tiles.sh`. An iPod set up on a Mac may only
+  open read-only on Linux. If you try it, please say how it went.
 - **Risk:** the kit only copies files to the iPod in Disk Mode. It saves every file it replaces
   and can undo the copy. While a tile's system runs, the iPod's disk is read-only and changes
-  stay in RAM until the next start. This is a hobby project tested on one iPod. If you have a
-  2012 nano, read [iOSOniPodNano's issue #2](https://github.com/nfzerox/iOSOniPodNano/issues/2)
-  ("2012 iPod nano bricked after a restart") first.
+  stay in RAM until the next start. This is a hobby project tested on one iPod. Earlier
+  iOSOniPodNano releases left a few 2012 nanos stuck on the Apple logo; that is fixed in its
+  current release, and its `./start unbrick` recovers such an iPod.
 
 ## Install
 
