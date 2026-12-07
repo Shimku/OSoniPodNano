@@ -1,4 +1,4 @@
-OSoniPodNano: Sailfish OS (sfos-real-extra-12)
+OSoniPodNano: Sailfish OS (sfos-real-extra-13)
 ==============================================
 
 Builds Jolla's Sailfish OS 1.1.6.27 (2015) on your Mac and copies it to
@@ -23,7 +23,7 @@ only holds our scripts and small open parts, with their source in src/.
 
 1. TOOLS (once)
 
-    cd ~/nano7-tests/sfos-real-extra-12
+    cd ~/nano7-tests/sfos-real-extra-13
     sh mac/make-sfos-real-image.sh --tools         (ends with SFOS_REAL_TOOLS_OK)
 
 It uses the mksquashfs that android-images-10's --tools found or built, or
@@ -79,4 +79,7 @@ Optional files in the iPod's Sailfish folder:
 - zram.txt: the compressed swap, for example "zstd 80" (the default) or
   "lz4 56".
 - sfreal.conf: shell lines read first by Sailfish's start, for example
-  export QSG_RENDER_LOOP=basic.
+  export QSG_RENDER_LOOP=basic. faster-home-sfreal.conf in this folder is
+  one to try: copied to the iPod as Sailfish/sfreal.conf it draws the home
+  screen with llvmpipe and the apps with softpipe (smoother home screen,
+  more memory; in older kits apps did not open with it on the iPod).

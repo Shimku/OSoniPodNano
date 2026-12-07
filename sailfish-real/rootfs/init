@@ -42,6 +42,13 @@ fi
             mcetool --set-never-blank=enabled >/dev/null 2>&1 && mcetool --set-inhibit-mode=stay-on >/dev/null 2>&1 &&
                 { say "display never blanks (mcetool, try $n, $(up) s)"; break; }
         done ) & }
+# read-ahead 4 KB on the image and the flash (stage 1 sets 16): a page that
+# was dropped from memory costs less flash to read again (NanoEmu at the
+# iPod's speed, 7 Dec: 28% less read from flash over a run, Calculator and
+# Settings open 2 to 3 s sooner)
+for q in /sys/block/loop0/queue/read_ahead_kb /sys/block/nanda/queue/read_ahead_kb; do
+    [ -w $q ] && echo 4 > $q
+done
 # glibc gives each thread its own 1 MB malloc arena; one arena saves several MB on a 57 MB device
 export MALLOC_ARENA_MAX=${SFREAL_ARENAS:-1}
 # Qt 5.2's QML JIT reserves 32 MB and kept about 8 MB of code for lipstick-jolla-home (measured); the interpreter needs none

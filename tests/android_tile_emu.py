@@ -270,8 +270,8 @@ def mem(e, tag):
     out = e.run("cat /proc/meminfo", 40) or []
     keep = ("MemFree", "MemAvailable", "SwapTotal", "SwapFree")
     v = " ".join(re.sub(r"\s+", " ", l.strip()) for l in out if l.strip().startswith(keep))
-    ds = e.run("cat /proc/diskstats; cat /proc/vmstat", 40) or []
-    v += " | " + " ".join(re.sub(r"\s+", " ", l.strip()) for l in ds if re.search(r" (nanda|loop0|zram0) |^(pswpin|pswpout|pgmajfault|pgpgin) ", l))
+    ds = e.run("cat /proc/diskstats; cat /proc/vmstat; cat /sys/block/nanda/nand_stats", 40) or []
+    v += " | " + " ".join(re.sub(r"\s+", " ", l.strip()) for l in ds if re.search(r" (nanda|loop0|zram0) |^(pswpin|pswpout|pgmajfault|pgpgin) |^mode \d+ page_reads", l))
     R["mem"].append((tag, e.t(), v))
     say("%s at %.0f s: %s" % (tag, e.t(), v))
     return v
@@ -639,6 +639,47 @@ try:
             e.run("for p in /proc/[0-9]*; do case \"$(cat $p/cmdline 2>/dev/null)\" in app_process*) kill ${p#/proc/};; esac; done", 30)
         step("rotation", r_app in (1, 3) and r_home == 0,
              "%s: rotation %s, then home: %s (0 is upright; shots/14-rotation-*.png)" % (pkg, r_app, r_home))
+    # --scroll PKG/ACTIVITY[,swipe]: the app's list flung up and down six
+    # times; frame times from SurfaceFlinger's own record of the window
+    # (dumpsys SurfaceFlinger --latency, 4.1 and up: when each frame was
+    # ready, in the emulated iPod's clock). swipe "h" pages sideways (the
+    # app list). Prints frames, frames per second while moving and the
+    # longest gap between frames.
+    for spec in [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--scroll"]:
+        comp, _, how = spec.partition(",")
+        e.run("am start -n %s%s" % (comp, " &" if REL < "2.3" else ""), 60)
+        time.sleep(30)
+        win = comp.split("/")[0] + "/" + (comp.split("/")[1] if not comp.split("/")[1].startswith(".") else comp.split("/")[0] + comp.split("/")[1])
+        e.run("dumpsys SurfaceFlinger --latency-clear >/dev/null 2>&1", 30)
+        t0 = e.t()
+        for k in range(6):
+            if how == "h":
+                e.pswipe(220, 250, 20, 250) if k % 2 == 0 else e.pswipe(20, 250, 220, 250)
+            else:
+                e.pswipe(120, 380, 120, 80) if k % 2 == 0 else e.pswipe(120, 80, 120, 380)
+            time.sleep(2.5)
+        out = e.run("dumpsys SurfaceFlinger --latency '%s'" % win, 60) or []
+        ts = []
+        for x in out:                       # desired present, actual present, frame ready
+            f = x.split()
+            if len(f) == 3 and all(v.isdigit() for v in f):
+                t = int(f[1]) if 0 < int(f[1]) < 2**62 else int(f[2])
+                if 0 < t < 2**62:
+                    ts.append(t)
+        ts.sort()
+        name = comp.split("/")[0].split(".")[-1]
+        e.shot("15-scroll-" + name)
+        if len(ts) >= 2:
+            gaps = [(b2 - a2) / 1e6 for a2, b2 in zip(ts, ts[1:])]
+            moving = [g for g in gaps if g < 1000]
+            fps = len(moving) / (sum(moving) / 1000) if moving and sum(moving) else 0
+            R.setdefault("scroll", {})[name] = {"frames": len(ts), "fps_moving": round(fps, 2), "max_gap_ms": round(max(gaps)), "median_ms": round(sorted(gaps)[len(gaps) // 2])}
+            step("scroll_" + name, True, "%d frames, %.2f fps while moving, median %d ms, longest gap %d ms (%s)" % (
+                len(ts), fps, sorted(gaps)[len(gaps) // 2], max(gaps), win))
+        else:
+            step("scroll_" + name, False, "no frame times for %s (%d lines)" % (win, len(out)))
+        e.key("home")
+        time.sleep(10)
     # --keyboard: the Browser, a tap on its address bar: Android's keyboard
     # must come up (dumpsys input_method: mInputShown=true; shots/12-keyboard)
     if "--keyboard" in sys.argv:

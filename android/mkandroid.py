@@ -509,10 +509,18 @@ ART_PROPS = {
 #            hardware keyboard layouts)
 #   anim0    window, transition and animator animations off (4.x)
 #   trimpre  4.4's zygote no longer preloads the network and encryption stack
+#   ra4      read-ahead 4 KB on the image (stage 1 sets 16): a page Android
+#            needs again costs less flash (4.4 in use: 31% fewer flash pages)
+#   b8k      8 KB squashfs blocks instead of 16 (less decompressed per fault)
+#   bg2      at most two cached background apps (4.x)
+#   (4.4 in use with ra4+bg2+b8k: 44% fewer flash pages, apps open in about
+#   half the time: Settings 6.7 s instead of 10.8, Clock 11.4 instead of 22.6)
 # NANO_PERF=name,name... (or "none") replaces the list, for tests.
-DEFAULT_PERF = {"1.6": {"pkgxml", "vm"}, "2.2": {"pkgxml", "vm"}, "2.3": {"pkgxml", "vm"},
-                "4.0": {"pkgxml", "vm", "heap", "anim0"}, "4.2": {"pkgxml", "vm", "heap", "anim0"},
-                "4.4": {"pkgxml", "vm", "heap", "svc", "lean44", "anim0", "trimpre"}}
+DEFAULT_PERF = {"1.6": {"pkgxml", "vm", "ra4", "b8k"}, "2.2": {"pkgxml", "vm", "ra4", "b8k"},
+                "2.3": {"pkgxml", "vm", "ra4", "b8k"},
+                "4.0": {"pkgxml", "vm", "ra4", "b8k", "heap", "anim0", "bg2"},
+                "4.2": {"pkgxml", "vm", "ra4", "b8k", "heap", "anim0", "bg2"},
+                "4.4": {"pkgxml", "vm", "ra4", "b8k", "heap", "anim0", "bg2", "svc", "lean44", "trimpre"}}
 PERF = set()
 
 
@@ -846,13 +854,47 @@ def main():
         bits = 0 if "anim0" in PERF else 0x3f000000          # float 0.0 or 0.5
         which = (0, 1, 2) if rel >= "4.1" else (0, 1)
         # started when Android reports its boot complete (no polling while it starts)
+        extra = ""
+        if "bg2" in PERF and rel >= "4":
+            # at most two cached background apps (Developer options, "Background
+            # process limit"; IActivityManager SET_PROCESS_LIMIT_TRANSACTION)
+            c2 = None
+            for f in ("framework.odex", "framework.jar"):
+                fp = os.path.join(sysdir, "framework", f)
+                try:
+                    c2 = (dexconst.constants(fp, "Landroid/app/IActivityManager;") or {}).get("SET_PROCESS_LIMIT_TRANSACTION") if os.path.exists(fp) else None
+                except Exception:
+                    c2 = None
+                if c2:
+                    break
+            if c2:
+                extra = "/system/bin/service call activity %d i32 2 >/dev/null 2>&1\n" % c2
+                notes.append("at most 2 cached background apps (IActivityManager call %d)" % c2)
         open(os.path.join(sysdir, "etc", "nano-anim.sh"), "w").write(
             "".join("/system/bin/service call window %d i32 %d i32 %d >/dev/null 2>&1\n" % (code, w, bits) for w in which)
-            + "log -p i -t nano7 \"animations: scale %s\"\n" % ("0" if bits == 0 else "0.5"))
+            + extra + "log -p i -t nano7 \"animations: scale %s\"\n" % ("0" if bits == 0 else "0.5"))
         with open(os.path.join(root, "init.rc"), "a") as f:
             f.write("\nservice nanoanim /nano/busybox sh /system/etc/nano-anim.sh\n    oneshot\n    disabled\n\n"
                     "on property:sys.boot_completed=1\n    start nanoanim\n")
         notes.append("init.rc: animations scale %s (IWindowManager call %d)" % ("0" if bits == 0 else "0.5", code))
+    if "sw150" in PERF:
+        vm.append("write /proc/sys/vm/swappiness 150")      # app memory swapped a bit before code is dropped
+    if "ra4" in PERF:
+        vm.append("write /sys/block/loop0/queue/read_ahead_kb 4")
+        vm.append("write /sys/block/nanda/queue/read_ahead_kb 4")
+    if "zstd" in PERF:
+        # the compressed swap (made by stage 1 with lz4) remade with zstd early
+        # in Android's start, while it is still nearly empty: more fits in RAM
+        open(os.path.join(sysdir, "etc", "nano-zram.sh"), "w").write(
+            "B=/nano/busybox\nZ=/dev/block/zram0\n[ -b $Z ] || Z=/dev/zram0\n"
+            "s=$($B cat /sys/block/zram0/disksize)\n"
+            "[ \"$s\" -gt 0 ] 2>/dev/null || exit 0\n"
+            "$B swapoff $Z && echo 1 > /sys/block/zram0/reset && echo zstd > /sys/block/zram0/comp_algorithm && "
+            "echo $s > /sys/block/zram0/disksize && $B mkswap $Z >/dev/null && $B swapon $Z && "
+            "log -p i -t nano7 \"zram: zstd, $(($s / 1048576)) MB\"\n")
+        with open(os.path.join(root, "init.rc"), "a") as f:
+            f.write("\nservice nanozram /nano/busybox sh /system/etc/nano-zram.sh\n    oneshot\n    disabled\n\n"
+                    "on post-fs\n    start nanozram\n")
     if vm:
         with open(os.path.join(root, "init.rc"), "a") as f:
             f.write("\non boot\n" + "".join("    %s\n" % c for c in vm))
@@ -1087,7 +1129,7 @@ def main():
     # again, and each page it needs costs a whole block (NanoEmu, 2.3 at 62 MB:
     # 107 MB read and home in 32 s with 16 KB, 197 MB and 46 s with 64 KB)
     subprocess.run([tool("mksquashfs", ["/usr/local/bin", "/opt/homebrew/bin"]), root, sq,
-                    "-comp", "lz4", "-b", "16384", "-noappend"] + xattr + ["-all-root",
+                    "-comp", "lz4", "-b", "4096" if "b4k" in PERF else "8192" if "b8k" in PERF else "16384", "-noappend"] + xattr + ["-all-root",
                     "-pseudo-override", "-pf", pf, "-all-time", "1262304000", "-mkfs-time", "1262304000",
                     "-no-progress", "-quiet"], check=True)
     open(os.path.join(out, "android-%s.txt" % rel), "w").write("\n".join(notes) + "\n")

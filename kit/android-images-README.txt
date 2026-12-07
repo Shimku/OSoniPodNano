@@ -89,6 +89,9 @@ WHAT'S CHANGED FROM GOOGLE'S IMAGES
   Mac from the image's own apps. Apps that only started to sit in the
   background (the alarm setup, Music's media button receiver, widgets)
   stay off until you open them.
+- Smoother in use: the images read flash in smaller pieces (4 KB
+  read-ahead, 8 KB blocks) and 4.x keeps at most two background apps, so
+  less program code has to be read again while you use them.
 - 4.x: no window animations (at the nano's frame rate they only stutter);
   Settings, Developer options puts them back until the next start.
 - 4.4 leaves out location, telephony and apps the nano cannot use.

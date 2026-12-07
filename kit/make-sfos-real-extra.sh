@@ -24,6 +24,7 @@ cp "$SR/touchfix.c" "$SR/BUILD-open-libs.txt" "$SR/rootfs/init" "$SR/rootfs/usr/
 # how the programs in sfreal-nano.tar.xz are built (sh src/build-open-libs.sh WORK OUT)
 cp "$SR/build-open-libs.sh" "$SR/openlibs.py" "$SR/jcc" "$SR/mksfreal.py" "$SR/detar.py" "$SR/resolve.py" "$OUT/src/"
 cp "$HERE/copy-sfos-real.sh" "$OUT/"; cp "$HERE/sfos-real-README.txt" "$OUT/README.txt"; cp "$HERE/sfos-real-SOURCES.txt" "$OUT/SOURCES.txt"
+cp "$HERE/sfos-faster-home-sfreal.conf" "$OUT/faster-home-sfreal.conf"
 cp "$TILES/SHA256SUMS.txt" "$OUT/tiles-SHA256SUMS.txt"
 basename "$TILES" > "$OUT/tiles-NAME.txt"
 cp "$HERE/sfos-real-LICENSES/"* "$OUT/LICENSES/"
