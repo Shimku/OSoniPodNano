@@ -74,6 +74,10 @@ KMAKE   := $(MAKE) -C $(KSRC) O=$(KOUT) ARCH=arm CROSS_COMPILE=$(CROSS) -j$(JOBS
            KBUILD_BUILD_VERSION=1 KBUILD_BUILD_TIMESTAMP=$(BUILD_TIME)
 UCC     := $(CURDIR)/tools/musl-cc
 
+# `make` alone builds `all`: the macOS-only rule just below would otherwise
+# be the first one, and so the default
+.DEFAULT_GOAL := all
+
 # ---- building on macOS ----
 # The kernel's host programs need Linux headers macOS lacks: <elf.h> (musl's
 # own copy, MIT, from the musl source this build downloads anyway),
