@@ -1,5 +1,8 @@
 # Bluetooth headphones (optional, untested on a real iPod)
 
+*Part of the older full bundle (`make`), whose own Linux home has the Settings tile below.
+The release's `linux.bin` does not include these programs.*
+
 Music and the other Linux programs can play to Bluetooth headphones
 (A2DP). Off at every start; nothing touches the chip
 until it is switched on (Settings tile, or `bt on`).

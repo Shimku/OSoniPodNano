@@ -34,6 +34,10 @@ The Home Screen tiles (Android, Sailfish, webOS, Chat and Linux) are apps for nf
 | `android/rootfs/init` | starts Android or Sailfish from its image: read-only, a RAM overlay, compressed swap, the apps folder |
 | `android/mkandroid.py`, `dexpatch.py` | build the Android images from Google's and patch a few framework methods |
 | `sailfish-real/` | builds the Sailfish image from Jolla's packages, and Sailfish's own start script |
+| `webos/` | builds the webOS image from Palm's webOS Doctor, and webOS's start script and screen helpers |
+| `nanoapps/` | the Home Screen tiles: one patch for nfzerox's NanoApps |
+| `sound/` | the sound card client Android's sound bridge plays through; the older bundle's music player |
+| `bt/`, `sailfish/` | Bluetooth headphones and an earlier open-parts Sailfish, for the older full bundle only |
 | `initramfs/` | Chat (`llm.c`), the on-screen keyboard terminal (`term.c`) and the older Linux home |
 | `shim.S`, `pack_linux.py` | the start code and the bundle format the iPod's loader expects |
 | `vendor/iOSOniPodNano/` | the touch transport and bundle tools from iOSOniPodNano, unchanged |
