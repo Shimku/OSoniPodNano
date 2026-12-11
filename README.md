@@ -12,25 +12,26 @@ you're back to your music on the usual iPod OS.
 Contributions are welcome! See [Contributing](#contributing) and join the
 [iOS and NanoApps Discord](https://discord.gg/Er3KJwaCMg). For games and apps that run on the
 iPod's own system (Super Mario 64, Plants vs. Zombies, PebbleOS), see
-[nano7kit](https://github.com/Shimku/nano7kit).
+[nano7kit](https://github.com/Shimku/nano7kit) or [NanoApps](https://github.com/nfzerox/NanoApps)
+by nfzerox.
 
 ## What you can put on it
 
 Pick what you want. You don't have to install all of it.
 
 - **Android** 1.6, 2.2, 2.3, 4.0, 4.2, 4.4 and 5.0, each with its own home screen, Browser,
-  Calculator, Clock and Settings, plus three games. Install one version or all seven: the
-  Android tile asks which one to start. Optionally, Android keeps its settings and your apps'
-  data between starts.
+  Calculator, Clock and Settings, plus three games. Install one version or all seven, and the
+  Android tile asks which one to start. Android can also keep its settings and your apps' data
+  between starts if you want.
 - **Sailfish OS** 1.1.6, built from Jolla's own packages, with its home screen, swipe
-  gestures, lock screen, Settings and Calculator, in Jolla's own ambience.
-- **webOS** 1.4.5, Palm's system from the Pixi, built from Palm's own webOS Doctor: cards,
-  the launcher, Phone, Clock and Calculator.
+  gestures, lock screen, Settings and Calculator.
+- **webOS** 1.4.5 from the Palm Pixi, built from Palm's own webOS Doctor, with its cards,
+  launcher, Phone, Clock and Calculator.
 - **Chat**: TinyTalk 2, a small language model that answers on the iPod with no network.
 - **Linux**: a shell with an on-screen keyboard.
 
-Each tile is its own choice: just Android, just Chat, or all five. For Android you also pick
-which versions. All of it lives next to your music, and next to
+You can install just Android, just Chat or all five tiles, and for Android you pick the
+versions too. It all lives next to your music, and next to
 [iOSOniPodNano](https://github.com/nfzerox/iOSOniPodNano) if you want iOS too.
 
 ## Android
@@ -38,12 +39,13 @@ which versions. All of it lives next to your music, and next to
 ![Android 1.6, 2.3, 4.0 and 4.4 on the iPod nano](docs/banners/android-versions.png)
 
 <p>
-  <img src="docs/screens/android-1.6-home.png" width="130" alt="Android 1.6 home">
-  <img src="docs/screens/android-2.2-home.png" width="130" alt="Android 2.2 home">
-  <img src="docs/screens/android-2.3-home.png" width="130" alt="Android 2.3 home">
-  <img src="docs/screens/android-4.0-home.png" width="130" alt="Android 4.0 home">
-  <img src="docs/screens/android-4.2-home.png" width="130" alt="Android 4.2 home">
-  <img src="docs/screens/android-4.4-home.png" width="130" alt="Android 4.4 home">
+  <img src="docs/screens/android-1.6-home.png" width="115" alt="Android 1.6 home">
+  <img src="docs/screens/android-2.2-home.png" width="115" alt="Android 2.2 home">
+  <img src="docs/screens/android-2.3-home.png" width="115" alt="Android 2.3 home">
+  <img src="docs/screens/android-4.0-home.png" width="115" alt="Android 4.0 home">
+  <img src="docs/screens/android-4.2-home.png" width="115" alt="Android 4.2 home">
+  <img src="docs/screens/android-4.4-home.png" width="115" alt="Android 4.4 home">
+  <img src="docs/screens/android-5.0-home.png" width="115" alt="Android 5.0 home">
 </p>
 
 ## How it runs
@@ -63,20 +65,22 @@ Timed on my iPod nano 7G (CPU at 684 MHz), from the tap on the tile:
 | webOS | about 5 min 30 s | fairly snappy, apps open in seconds |
 | Chat | a few seconds | 2 to 3 tokens a second |
 
-The nano's GPU (a PowerVR MBX Lite) now has a Linux driver of our own, switched on with one
-command: it puts Android 4.x's and 5.0's and Sailfish's screens together and draws OpenGL ES
-games, while apps still draw themselves on the CPU. Most of the speed comes from memory, though: each Android image leaves out what the
-nano can't use, starts no apps in the background that you didn't open, closes the ones you
-leave, and reads its code from flash in small pieces.
+The nano's GPU (a PowerVR MBX Lite) now has its own Linux driver, and you switch it on with one
+command. Android 4.x and 5.0 use it to put their screens together, Sailfish draws everything with
+it, and OpenGL ES games run on it. Android apps still draw themselves on the CPU, though.
+
+Most of the speed comes from saving memory. Each Android image leaves out what the nano can't
+use, doesn't start apps you didn't open, closes the ones you leave, and reads its code from flash
+in small pieces.
 
 ## Buttons
 
 - **Android:** Play is Menu, Sleep/Wake is Back, Home is Home, and the volume buttons set the
   volume. Hold Home briefly for your recent apps.
-- **Sailfish OS:** swipe in from the edges, as on a Jolla phone. Power turns the screen off and
-  locks it; a short press on Home shows the home screen.
-- **webOS:** a short press on Home shows the card view, Play/Pause is Back, and Power turns the
-  screen off; drag the lock up to unlock.
+- **Sailfish OS:** swipe in from the edges, like on a Jolla phone. Power turns the screen off and
+  locks it, and Home takes you to the home screen.
+- **webOS:** Home opens the card view, Play/Pause is Back, and Power turns the screen off. Drag
+  the lock up to unlock.
 - **Everywhere:** hold Home for 2 seconds to go back to the iPod.
 
 ## Your own apps
@@ -93,17 +97,17 @@ keeps those. The kit comes with Frozen Bubble, OpenSudoku and Blockinger.
 
 ## Saving
 
-By default Android starts fresh every time: it runs in memory and writes nothing to the iPod.
-Turn saving on (one extra copy step) and Android 1.6 to 4.4 keep their settings and your apps'
-data from one start to the next, in one 64 MB file per version on the iPod. It writes the way
-the iPod's own software does, only into those files, and the copy script's `--undo` takes it off
-again, copying Android's data to your computer first.
+By default Android starts fresh every time, as it runs in memory and writes nothing to the iPod.
+If you turn saving on (one extra copy step), Android 1.6 to 4.4 keep their settings and your
+apps' data between starts, in one 64 MB file per version on the iPod. Android only writes into
+those files, the same way the iPod's own software writes, and `--undo` turns saving off again
+after copying Android's data to your computer.
 
 ## The time
 
-The iPod's clock is right, and each system shows it in your time zone: the install writes your
-computer's zone into `iOS/timezone` on the iPod (for example `Europe/London`). Edit that file
-to change it.
+Every system shows the time in your time zone. The install copies your computer's time zone to
+`iOS/timezone` on the iPod (for example `Europe/London`), so you can edit that file if you want
+a different one.
 
 ## Sailfish OS
 
@@ -117,21 +121,23 @@ to change it.
   <img src="docs/screens/sailfish-clock.png" width="130" alt="Sailfish OS Clock">
 </p>
 
-Sailfish OS 1.1.6 is the system Jolla's first phone ran, built on your computer from Jolla's own
-packages. You get its home screen with the app grid and the running apps' covers, the swipe
-gestures, the lock screen, Settings and Calculator. One app runs at a time: opening an app closes
-the one before, which keeps it quick in 64 MB. The wallpaper is one of Jolla's own ambiences:
-Origami, the Jolla Tablet's paper swan, or one you pick (Salamander, Silent, Sailing, Flow,
-Sailfish 3, or the Jolla phone's red train); the Sailfish kit's README says how.
+Sailfish OS 1.1.6 is what Jolla's first phone ran, and the kit builds it on your computer from
+Jolla's own packages. You get the home screen with its app grid and app covers, the swipe
+gestures, the lock screen, Settings and Calculator. Only one app runs at a time, which keeps it
+quick in 64 MB.
+
+The wallpaper is Origami, the paper swan from the Jolla Tablet. You can swap it for another of
+Jolla's (Salamander, Silent, Sailing, Flow, Sailfish 3 or the Jolla phone's red train), and the
+Sailfish kit's README shows how.
 
 ## webOS
 
 ![webOS on the iPod nano: Screen & Lock, Phone and the launcher](docs/banners/webos.png)
 
-webOS 1.4.5 is Palm's system from the Pixi Plus, built on your computer from Palm's own webOS
-Doctor (downloaded from the Internet Archive). You get its cards, the launcher, Phone, Clock,
-Calculator and Help. Apps that need a network or webOS's Java services, which don't fit next to
-everything else in 64 MB, are left out.
+webOS 1.4.5 is what the Palm Pixi Plus ran, and the kit builds it on your computer from Palm's
+webOS Doctor (the Internet Archive still has it). You get the cards, the launcher, Phone, Clock,
+Calculator and Help. Apps that need a network or webOS's Java services are left out, since the
+nano has no network and the Java services don't fit in 64 MB.
 
 ## Chat and Linux
 
@@ -164,25 +170,24 @@ run in the emulator so far. See
   with [nano7kit](https://github.com/Shimku/nano7kit). I tested on one Mid-2015 model that also
   has iOSOniPodNano.
 - **A Mac or Linux:** the kit builds the Android, Sailfish and webOS images on your computer
-  from Google's, Jolla's and Palm's downloads, checked against known SHA-256 sums. Neither this
-  repo nor the kit contains their files. On Linux you need `python3`, `curl` and, to build the
-  image tools, a C compiler, `make` and zlib's headers; the scripts find the iPod where Linux
-  mounts it. The whole install was run on Ubuntu 22.04 and 24.04 (x64 and arm64) with a FAT32
-  disk standing in for the iPod, and the images came out the same, byte for byte, as on a Mac;
-  nobody has tried it with a real iPod on Linux yet. NanoApps installs from Linux with its own
-  `./start`.
+  from Google's, Jolla's and Palm's own downloads, and checks each one against a known SHA-256.
+  None of their files are in this repo or the kit. On Linux you need `python3` and `curl`, plus a
+  C compiler, `make` and zlib's headers for the image tools. I tested the Linux install on Ubuntu
+  22.04 and 24.04 (x64 and arm64) with a FAT32 disk standing in for the iPod, and the images came
+  out identical to the Mac ones. Nobody has tried it with a real iPod on Linux yet. NanoApps
+  installs from Linux with its own `./start`.
 - **Risk:** the kit only copies files to the iPod in Disk Mode. It saves every file it replaces
   and can undo the copy. While a tile's system runs, the iPod's disk is read-only and changes
-  stay in RAM until the next start. This is a hobby project tested on one iPod. Earlier
+  stay in RAM until the next start (apart from Android's save files, if you turn saving on). This is a hobby project tested on one iPod. Earlier
   iOSOniPodNano releases left a few 2012 nanos stuck on the Apple logo; that is fixed in its
   current release, and its `./start unbrick` recovers such an iPod.
 
 ## Install
 
 Download `OSoniPodNano-1.1.tar` from [Releases](https://github.com/Shimku/OSoniPodNano/releases)
-and follow `START-HERE.txt` inside. It's all Terminal commands. Each part has its own copy script with `--check` and `--undo`, so you can install only
-the parts you want and take any of them off again. To pick tiles, name them:
-`copy-os-tiles.sh --only android,chat`.
+and follow `START-HERE.txt` inside. It's all Terminal commands. Each part has its own copy
+script with `--check` and `--undo`, so you can install only the parts you want and take any of
+them off again. To pick tiles, run `copy-os-tiles.sh --only android,chat`.
 
 ## Known limits
 
@@ -200,10 +205,10 @@ the parts you want and take any of them off again. To pick tiles, name them:
 
 ## Contributing
 
-All contributions are welcome, and you don't need an iPod to start: NanoEmu runs every tile on
-a Mac (see [BUILDING.md](BUILDING.md)). Good places to start:
+All contributions are welcome, and you don't need an iPod to start, as NanoEmu runs every tile
+on a Mac (see [BUILDING.md](BUILDING.md)). Good places to start:
 
-- Android 5.0's speed: it spends most of its start waiting for flash
+- Android 5.0's speed (it spends most of its start waiting for flash)
 - Apps drawing themselves on the GPU (Android's hwui), not just the screen and games
 - Saving for Sailfish, webOS and Android 5.0
 - An on-screen keyboard for webOS, and menus on Android 4.4
@@ -215,8 +220,9 @@ Open an issue or a pull request, or come and talk in the
 
 ## Build it yourself
 
-You don't need to build anything to use OSoniPodNano: the download in Releases has it all.
-To change it, [BUILDING.md](BUILDING.md) lists the tools, how to build the kernel and the kits,
+You don't need to build anything to use OSoniPodNano, since the download in Releases has it
+all. If you want to change it, [BUILDING.md](BUILDING.md) lists the tools, how to build the kernel
+and the kits,
 and how to run each tile in NanoEmu with the two fixes in `emu/` that make it behave like the
 real iPod.
 
@@ -225,8 +231,9 @@ real iPod.
 OSoniPodNano is built on the work of these people and projects:
 
 - [nfzerox](https://github.com/nfzerox): [NanoApps](https://github.com/nfzerox/NanoApps) and
-  [iOSOniPodNano](https://github.com/nfzerox/iOSOniPodNano). The tiles are NanoApps apps, and
-  they start Linux the same way iOSOniPodNano starts iOS.
+  [iOSOniPodNano](https://github.com/nfzerox/iOSOniPodNano). None of this would be possible
+  without his work! The tiles are NanoApps apps, and they start Linux the same way iOSOniPodNano
+  starts iOS.
 - [olievans123](https://github.com/olievans123): [nano7-untethered](https://github.com/olievans123/nano7-untethered).
 - [tenspav](https://github.com/tenspav): [NanoEmu](https://github.com/tenspav/NanoEmu), the
   emulator almost all of this was tested in + screenshot maker.
@@ -238,14 +245,18 @@ OSoniPodNano is built on the work of these people and projects:
 - [Andrej Karpathy](https://github.com/karpathy): [llama2.c](https://github.com/karpathy/llama2.c)
   and the stories260K model (MIT).
 - The Android Open Source Project, Jolla and the Sailfish OS and Mer projects, Palm and HP for
-  webOS (its Doctor, kept by the Internet Archive), Linux, BusyBox, musl, Mesa and Qt.
+  webOS (and the Internet Archive for keeping its Doctor), Linux, BusyBox, musl, Mesa and Qt.
 - The authors of Frozen Bubble, OpenSudoku and Blockinger, via
   [F-Droid's archive](https://f-droid.org/archive/).
 
+Built with [Cursor](https://cursor.com) and [Claude Code](https://claude.com/claude-code).
+
 ## Licence
 
-Each source file names its licence on an SPDX-License-Identifier line: MIT ([LICENSE](LICENSE))
-or GPL-2.0 (the kernel drivers and everything else built into the Linux kernel or derived from GPL
-programs). The GPL text is in [LICENSES](LICENSES). Files without such a line are MIT. `vendor/iOSOniPodNano/` keeps nfzerox's MIT licence.
-`android/files/wallpaper-5.0.jpg` is the Android Open Source Project's Android 5.0 wallpaper for the Nexus phones
-(device/moto/shamu, Apache-2.0, text in [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)), made smaller for the iPod.
+Each source file says its licence on an SPDX-License-Identifier line. That's MIT
+([LICENSE](LICENSE)) or GPL-2.0 for the kernel drivers and anything else built into the Linux
+kernel or based on GPL programs (text in [LICENSES](LICENSES)). Files without that line are MIT.
+`vendor/iOSOniPodNano/` and `nanoapps/` keep nfzerox's MIT licence. `android/files/wallpaper-5.0.jpg`
+is the Android 5.0 wallpaper for the Nexus phones from the Android Open Source Project
+(device/moto/shamu, Apache-2.0, text in [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)),
+made smaller for the iPod.
