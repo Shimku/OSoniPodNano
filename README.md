@@ -124,11 +124,7 @@ Sailfish 3, or the Jolla phone's red train); the Sailfish kit's README says how.
 
 ## webOS
 
-<p>
-  <img src="docs/screens/webos-launcher.png" width="130" alt="webOS launcher with its settings apps">
-  <img src="docs/screens/webos-phone.png" width="130" alt="webOS Phone">
-  <img src="docs/screens/webos-cards.png" width="130" alt="webOS Screen and Lock card">
-</p>
+![webOS on the iPod nano: Screen & Lock, Phone and the launcher](docs/banners/webos.png)
 
 webOS 1.4.5 is Palm's system from the Pixi Plus, built on your computer from Palm's own webOS
 Doctor (downloaded from the Internet Archive). You get its cards, the launcher, Phone, Clock,
