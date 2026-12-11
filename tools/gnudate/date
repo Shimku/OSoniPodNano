@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# GNU date's -d STRING for the kernel's build scripts on a Mac (BSD date
+# reads a date with -j -f instead). usr/gen_initramfs.sh runs
+# date -d"$KBUILD_BUILD_TIMESTAMP" +%s to give every initramfs file the same
+# time; with macOS's date that failed quietly and each file kept its own
+# modification time, so linux.bin changed whenever a file was touched. Only
+# the forms -dSTRING and -d STRING with an ISO time (2026-11-29T00:00:00Z) are
+# turned into -j -f; anything else, and GNU date itself, run as they are.
+if /bin/date --version >/dev/null 2>&1; then exec /bin/date "$@"; fi
+case "${1:-}" in
+-d) [ $# -ge 2 ] || exec /bin/date "$@"; d=$2; shift 2 ;;
+-d*) d=${1#-d}; shift ;;
+*) exec /bin/date "$@" ;;
+esac
+exec /bin/date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$d" "$@"

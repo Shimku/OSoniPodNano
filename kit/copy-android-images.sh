@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# android-images-10's one copy step: puts the Android images made on this Mac
+# android-images-16's one copy step: puts the Android images made on this Mac
 # (mac/make-android-images.sh) in the iPod's Android folder, where the OS
 # tiles kit's Android tile lists them, and the apps it downloaded (Frozen
 # Bubble, OpenSudoku, Blockinger) in Android/apps, the folder for your
@@ -22,7 +22,7 @@
 # named in tiles-NAME.txt (its check number in tiles-SHA256SUMS.txt):
 # the images work with it, the old Linux home just shows them differently.
 # Each image it replaces is first copied to
-# ~/nano7-tests/ipod-originals/android-images-10/<time>/ and checked; each new
+# ~/nano7-tests/ipod-originals/android-images-16/<time>/ and checked; each new
 # one is copied under a temporary name, read back, checked, then renamed.
 #
 # Settings for tests only: IPOD_VOLUME, IPOD_ORIGINALS, NABASE_BACKUPS,
@@ -33,7 +33,7 @@ KIT=$(cd "$(dirname "$0")" && pwd)
 ISUMS="$KIT/images/BUILT-SHA256SUMS.txt"
 TSUMS="$KIT/tiles-SHA256SUMS.txt"
 ORIG=${IPOD_ORIGINALS:-$HOME/nano7-tests/ipod-originals}
-SAVE_TOP=$ORIG/android-images-10
+SAVE_TOP=$ORIG/android-images-16
 TNAME=$(cat "$KIT/tiles-NAME.txt" 2>/dev/null); TNAME=${TNAME:-the OS tiles kit}
 RECORD="$SAVE_TOP/last-copy.txt"
 MAX_AGE_MIN=120
@@ -92,16 +92,17 @@ VOL=${IPOD_VOLUME:-${BVOL:-/Volumes/IPOD}}
 [ -z "$BVOL" ] || [ "$VOL" = "$BVOL" ] || die "the iPod is at $VOL but the backup was made from $BVOL"
 # without a nano7kit backup to say where the iPod is: /Volumes/IPOD, or the
 # one disk that looks like an iPod with NanoApps (an Apps folder, and a
-# NanoApps or iOS folder); IPOD_VOLUME=/Volumes/NAME picks one by hand
+# NanoApps or iOS folder; macOS mounts disks in /Volumes, Linux in
+# /media/USER or /run/media/USER); IPOD_VOLUME=FOLDER picks one by hand
 if [ -z "${IPOD_VOLUME:-}" ] && [ -z "$BVOL" ] && [ ! -d "$VOL/Apps" ]; then
 	found=; n=0
-	for v in /Volumes/*; do
+	for v in /Volumes/* /media/*/* /run/media/*/* /media/* /mnt/*; do
 		[ -d "$v/Apps" ] && { [ -d "$v/NanoApps" ] || [ -d "$v/iOS" ]; } && { found=$v; n=$((n + 1)); }
 	done
-	[ $n -gt 1 ] && die "more than one iPod-like disk; say which: IPOD_VOLUME=/Volumes/NAME sh $0"
+	[ $n -gt 1 ] && die "more than one iPod-like disk; say which: IPOD_VOLUME=FOLDER (where the iPod is mounted) sh $0"
 	[ -n "$found" ] && VOL=$found
 fi
-[ -d "$VOL/Apps" ] || die "no iPod with NanoApps at $VOL (no Apps folder). Put it in Disk Mode and wait for Finder to show it."
+[ -d "$VOL/Apps" ] || die "no iPod with NanoApps at $VOL (no Apps folder). Put it in Disk Mode and wait until the computer shows it (Finder, or the file manager on Linux)."
 if [ "${IPOD_TEST_DIR:-0}" != 1 ]; then
 	mp=$(df -P "$VOL" | awk 'NR == 2 { for (i = 1; i <= 5; i++) $i = ""; sub(/^ +/, ""); print }')
 	[ "$mp" = "$VOL" ] || die "$VOL is not a mounted disk"
@@ -170,7 +171,7 @@ if [ "$MODE" = undo ]; then
 	[ $bad = 0 ] || die "some images could not be put back (above); the saved copies are in $OLD"
 	sync
 	mv "$RECORD" "$RECORD.undone-$STAMP"
-	echo "ANDROID_IMAGES_UNDO_OK: eject the iPod in Finder."
+	echo "ANDROID_IMAGES_UNDO_OK: eject the iPod (sh $(dirname "$0")/eject-ipod.sh, or Finder or the file manager)."
 	exit 0
 fi
 
@@ -207,4 +208,4 @@ echo "$LIST" | while read -r h p; do
 	echo "copied   $p"
 done || die "a copy failed (above). sh copy-android-images.sh --undo puts back what was there"
 sync
-echo "ANDROID_IMAGES_COPY_OK: eject the iPod in Finder."
+echo "ANDROID_IMAGES_COPY_OK: eject the iPod (sh $(dirname "$0")/eject-ipod.sh, or Finder or the file manager)."

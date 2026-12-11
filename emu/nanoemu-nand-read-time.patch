@@ -1,0 +1,63 @@
+--- a/emulator/machine/hw/arm/nano7_fmc.c
++++ b/emulator/machine/hw/arm/nano7_fmc.c
+@@ -160,6 +160,13 @@
+     bool resume_kick_ok;      /* next base-less kick = pre-capture seq: done */
+     uint64_t fmss_runs, dma_in, dma_out;
+     NandStore nand;
++    /* NANO7_NAND_READ_US=N (off unless set): each page read the Linux
++     * driver issues (cmd 0x07/0x0a + 8 address bytes) keeps the status
++     * register at 0 for N microseconds of the guest's time, so the driver
++     * polls that long, as it does on the iPod for the chip, the bus and
++     * its copy of the page out of uncached memory (all instant here) */
++    int64_t read_ns, busy_until;
++    uint64_t reads_delayed;
+ } Nano7FmcState;
+ 
+ static Nano7FmcState *fmc_singleton;
+@@ -174,6 +181,10 @@
+         fprintf(stderr, "[nano7-fmc] summary: %" PRIu64 " FMSS runs, DMA in %"
+                 PRIu64 " B / out %" PRIu64 " B\n", fmc_singleton->fmss_runs,
+                 fmc_singleton->dma_in, fmc_singleton->dma_out);
++        if (fmc_singleton->reads_delayed) {
++            fprintf(stderr, "[nano7-fmc] %" PRIu64 " page reads delayed %.1f us each\n",
++                    fmc_singleton->reads_delayed, fmc_singleton->read_ns / 1000.0);
++        }
+         fprintf(stderr, "[nano7-fmc] NAND store: %" PRIu64 " pages / %" PRIu64
+                 " sectors programmed, %u pages held; read sectors: %" PRIu64
+                 " hit, %" PRIu64 " miss (%" PRIu64 " oracle-filled)\n",
+@@ -577,6 +588,10 @@
+     } else if (present && n == 8 &&
+                (s->last_cmd == 0x07 || s->last_cmd == 0x0a)) {
+         nand_read_queue(s, s->regs[0x0c / 4], s->regs[0x10 / 4]);
++        if (s->read_ns > 0 && !s->in_vm) {
++            s->busy_until = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + s->read_ns;
++            s->reads_delayed++;
++        }
+     }
+     memset(absent, 0xff, sizeof(absent));
+     switch (s->cur_cmd) {
+@@ -637,6 +652,12 @@
+         break;
+     case 0x48:
+         v = s->status;
++        if (s->busy_until &&
++            qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < s->busy_until) {
++            v = 0;      /* the page read is still going (NANO7_NAND_READ_US) */
++        } else {
++            s->busy_until = 0;
++        }
+         break;
+     case 0x40:
+         /* bit0/bit1 are strobes the sequencer polls for completion */
+@@ -1295,6 +1316,11 @@
+     if (getenv("NANO7_FMC_TRACE")) {
+         fmc_tf = fopen(getenv("NANO7_FMC_TRACE"), "w");
+     }
++    if (getenv("NANO7_NAND_READ_US")) {
++        s->read_ns = (int64_t)(atof(getenv("NANO7_NAND_READ_US")) * 1000.0);
++        fprintf(stderr, "[nano7-fmc] page reads take %.1f us (NANO7_NAND_READ_US)\n",
++                s->read_ns / 1000.0);
++    }
+     s->base = base;
+     s->ce = -1;
+     s->nand.fd = -1;

@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# The OS tiles kit (os-tiles-13): plain file copies onto the iPod's disk in
+# The OS tiles kit (os-tiles-19): plain file copies onto the iPod's disk in
 # Disk Mode, nothing else. No firmware, no install, no restore.
 #
 #   sh copy-os-tiles.sh                copy all four Home tiles (Android,
@@ -25,7 +25,7 @@
 # - every file to copy matches its check number (SHA256SUMS.txt here);
 # - there is room on the iPod.
 # Every file it replaces is first saved to
-# ~/nano7-tests/ipod-originals/os-tiles-13/<time>/ and checked; every file it
+# ~/nano7-tests/ipod-originals/os-tiles-19/<time>/ and checked; every file it
 # copies is read back and checked. It also takes away what the first tiles
 # kit left that no longer belongs: iOS/.boot-once, saved first like
 # everything else. (os-tiles-2 to 10 also took away that kit's Linux tile;
@@ -41,8 +41,8 @@
 # IPOD_TEST_DIR=1 (accept a plain folder as the iPod), IPOD_FREE_KB.
 set -u
 
-NAME=os-tiles-13
-TAG=OSTILES13
+NAME=os-tiles-19
+TAG=OSTILES19
 KIT=$(cd "$(dirname "$0")" && pwd)
 SUMS="$KIT/SHA256SUMS.txt"
 ORIG=${IPOD_ORIGINALS:-$HOME/nano7-tests/ipod-originals}
@@ -67,6 +67,20 @@ sha() {
 }
 
 size() { wc -c < "$1" | tr -d ' '; }
+
+# The time zone Android, Sailfish and webOS show the time in: iOS/timezone
+# on the iPod, one line such as Europe/London (the iPod's clock itself is
+# UTC). Written by the copy when it isn't there, from IPOD_TIMEZONE or this
+# computer's own zone; one already there is left as it is (edit it to
+# change the zone; --undo takes it away only if this copy wrote it).
+computer_tz() {
+	z=${IPOD_TIMEZONE:-}
+	if [ -z "$z" ] && command -v timedatectl >/dev/null 2>&1; then z=$(timedatectl show -p Timezone --value 2>/dev/null); fi
+	if [ -z "$z" ] && [ -f /etc/timezone ]; then z=$(head -n 1 /etc/timezone); fi
+	if [ -z "$z" ]; then l=$(readlink /etc/localtime 2>/dev/null) && case "$l" in *zoneinfo/*) z=${l#*zoneinfo/} ;; esac; fi
+	case "$z" in ""|*[!A-Za-z0-9_+/-]*|/*|*..*) z= ;; esac
+	echo "$z"
+}
 
 # copy without macOS extra data (no ._ files on the iPod)
 CPX=
@@ -155,16 +169,17 @@ VOL=${IPOD_VOLUME:-${BVOL:-/Volumes/IPOD}}
 [ -z "$BVOL" ] || [ "$VOL" = "$BVOL" ] || die "the iPod is at $VOL but the backup was made from $BVOL"
 # without a nano7kit backup to say where the iPod is: /Volumes/IPOD, or the
 # one disk that looks like an iPod with NanoApps (an Apps folder, and a
-# NanoApps or iOS folder); IPOD_VOLUME=/Volumes/NAME picks one by hand
+# NanoApps or iOS folder; macOS mounts disks in /Volumes, Linux in
+# /media/USER or /run/media/USER); IPOD_VOLUME=FOLDER picks one by hand
 if [ -z "${IPOD_VOLUME:-}" ] && [ -z "$BVOL" ] && [ ! -d "$VOL/Apps" ]; then
 	found=; n=0
-	for v in /Volumes/*; do
+	for v in /Volumes/* /media/*/* /run/media/*/* /media/* /mnt/*; do
 		[ -d "$v/Apps" ] && { [ -d "$v/NanoApps" ] || [ -d "$v/iOS" ]; } && { found=$v; n=$((n + 1)); }
 	done
-	[ $n -gt 1 ] && die "more than one iPod-like disk; say which: IPOD_VOLUME=/Volumes/NAME sh $0"
+	[ $n -gt 1 ] && die "more than one iPod-like disk; say which: IPOD_VOLUME=FOLDER (where the iPod is mounted) sh $0"
 	[ -n "$found" ] && VOL=$found
 fi
-[ -d "$VOL/Apps" ] || die "no iPod with NanoApps at $VOL (no Apps folder). Put it in Disk Mode and wait for Finder to show it."
+[ -d "$VOL/Apps" ] || die "no iPod with NanoApps at $VOL (no Apps folder). Put it in Disk Mode and wait until the computer shows it (Finder, or the file manager on Linux)."
 if [ "${IPOD_TEST_DIR:-0}" != 1 ]; then
 	mp=$(df -P "$VOL" | awk 'NR == 2 { for (i = 1; i <= 5; i++) $i = ""; sub(/^ +/, ""); print }')
 	[ "$mp" = "$VOL" ] || die "$VOL is not a mounted disk"
@@ -199,6 +214,9 @@ if [ "$MODE" = check ]; then
 	[ $n -gt 0 ] || echo "  (no Android image in Android/: the Android tile will say so)"
 	if [ -f "$VOL/Sailfish/sailfish.sqfs" ]; then echo "  Sailfish/sailfish.sqfs            the Sailfish tile starts it"
 	else echo "  (no Sailfish/sailfish.sqfs: the Sailfish tile will say so)"; fi
+	if [ -f "$VOL/iOS/timezone" ]; then printf '  %-34s %s\n' iOS/timezone "there: $(head -n 1 "$VOL/iOS/timezone" | tr -d '\r') (kept)"
+	elif [ -n "$(computer_tz)" ]; then printf '  %-34s %s\n' iOS/timezone "not there: the copy writes $(computer_tz) (this computer's time zone)"
+	else printf '  %-34s %s\n' iOS/timezone "not there, and this computer's zone is unknown: the systems show UTC (IPOD_TIMEZONE=Europe/London sets one)"; fi
 	[ -f "$RECORD" ] && echo "Last copy: $(sed -n 's/^made //p' "$RECORD") (sh copy-os-tiles.sh --undo puts back what was there)"
 	echo "${TAG}_CHECK_DONE (nothing was changed)"
 	exit 0
@@ -290,6 +308,11 @@ for p in $(echo "$LIST" | awk '{ print $2 }') $STALE; do
 		echo "new $p" >> "$RECORD.new"
 	fi
 done
+TZW=
+if [ ! -e "$VOL/iOS/timezone" ]; then
+	TZW=$(computer_tz)
+	[ -z "$TZW" ] || echo "new iOS/timezone" >> "$RECORD.new"
+fi
 mv -f "$RECORD.new" "$RECORD" || die "could not write $RECORD"
 
 echo "Copying..."
@@ -302,8 +325,16 @@ for p in $STALE; do
 		rm -f "$VOL/$p" && echo "  $p: taken away (saved)"
 	fi
 done
+if [ -n "$TZW" ]; then
+	mkdir -p "$VOL/iOS" && printf '%s\n' "$TZW" > "$VOL/iOS/timezone" || die "could not write iOS/timezone. sh copy-os-tiles.sh --undo puts back what was there"
+	echo "  iOS/timezone: $TZW (this computer's time zone: Android, Sailfish and webOS show the time in it; edit the file to change it)"
+elif [ -f "$VOL/iOS/timezone" ]; then
+	echo "  iOS/timezone: $(head -n 1 "$VOL/iOS/timezone" | tr -d '\r') (kept)"
+else
+	echo "  iOS/timezone: not written (this computer's zone is unknown): the systems show UTC; to change that, put one line such as Europe/London in iOS/timezone on the iPod"
+fi
 sync
-echo "Done. Eject the iPod (diskutil eject \"$VOL\"), then on its Home Screen:"
+echo "Done. Eject the iPod (sh $(dirname "$0")/eject-ipod.sh, or Finder or the file manager), then on its Home Screen:"
 for w in $PICK; do
 	case "$w" in
 	android) echo "  Android: pick a version (or it starts the only one); the images come from the Android kit" ;;

@@ -14,6 +14,30 @@ exec </dev/console >/dev/console 2>&1
 up() { cut -d' ' -f1 /proc/uptime; }
 say() { echo "sfreal: $*"; }
 say "stage 2 at $(up) s, $(grep MemAvailable /proc/meminfo | tr -s ' ')"
+# The time zone: the iPod's iOS/timezone (one line, an IANA name such as
+# Europe/London; the OS tiles kit's copy script writes it from the
+# computer's zone, and it can be edited), which stage 1 passes on as
+# /etc/nano-timezone. A name Sailfish's zoneinfo has is used, anything
+# else (or no file) is UTC. The clock itself is UTC (the kernel sets it
+# from the iPod's). Set as Sailfish reads it without its time daemon
+# (timed, not run here): TZ for everything started from here (glibc and
+# Qt: the lock screen, home, Clock), /etc/localtime and /etc/timezone for
+# what reads those. The image's own /etc/localtime is US Eastern.
+TZN=UTC TZWHY="no iOS/timezone"
+if [ -f /etc/nano-timezone ]; then
+    read -r z < /etc/nano-timezone
+    case "$z" in
+        ""|*..*|/*|*[!A-Za-z0-9_+/-]*) TZWHY="iOS/timezone: \"$z\" is not a zone name" ;;
+        *) if [ -f "/usr/share/zoneinfo/$z" ] && [ "$(head -c 4 "/usr/share/zoneinfo/$z")" = TZif ]; then
+               TZN=$z TZWHY="iOS/timezone"
+           else
+               TZWHY="iOS/timezone: $z is not in Sailfish's zoneinfo"
+           fi ;;
+    esac
+fi
+ln -sf "/usr/share/zoneinfo/$TZN" /etc/localtime && echo "$TZN" > /etc/timezone
+export TZ=$TZN
+say "time zone: $TZN ($TZWHY), $(date '+%H:%M %Z')"
 [ -f /etc/nano-sfreal.conf ] && . /etc/nano-sfreal.conf
 ldconfig 2>/dev/null; say "ldconfig done at $(up) s"
 mkdir -p /run/dbus /run/user/0 /var/run/dbus /var/lib/dbus /home/nemo/.local/share /home/nemo/.config
@@ -27,21 +51,69 @@ if [ "${SFREAL_UDEV:-1}" = 1 ]; then
     udevadm control --exit 2>/dev/null
     say "udev tagged input at $(up) s"
 fi
+# dsme, Sailfish's system state daemon, with only its state part (state.so,
+# dbusproxy.so, which state.so needs, and heartbeat.so, which answers
+# dsme's own process watcher: without it that watcher took dsme for hung
+# and ended it after a minute, NanoEmu, 10 Dec): mce asks it whether the
+# system is up ("USER"). Without dsme mce stayed in its start-up state: it
+# turned the screen off when asked, but never on again, and never locked.
+# Left out: its shutdown, battery, thermal and hardware watchdog parts, so
+# nothing in it can switch the iPod off. The Settings pages that ask dsme
+# to restart (Reset, Language) are hidden below, and a long Power press
+# does what a short one does. Should dsme stop anyway, it starts again
+# (mce asks it again).
+if [ "${SFREAL_DSME:-1}" = 1 ]; then
+    mkdir -p /etc/dsme && printf '%s\n' heartbeat.so dbusproxy.so state.so dbusautoconnector.so > /etc/dsme/modules.conf
+    ( n=0; while [ $n -lt 20 ]; do
+        BOOTSTATE=USER dsme -p /usr/lib/dsme/libstartup.so -l stderr -v 4
+        n=$((n + 1)); say "dsme stopped ($n), starting it again"; sleep 2
+      done ) &
+    say "dsme (system state only) started at $(up) s"
+fi
+# The screen can go off when the linux.bin drives the backlight (buttons.c,
+# /sys/class/backlight/nano7-backlight; stage 1 turns it on for Sailfish):
+# mce then switches the backlight off on Power and after the time set in
+# Settings, Display. Before that mce had nothing to switch off, the panel
+# kept its last picture and the screen looked frozen (eighth iPod test,
+# 5 Dec), so the display never blanked. It still never blanks while
+# Sailfish starts, and with an older linux.bin (no backlight) it never does.
+BLP=/sys/module/nano7_buttons/parameters/backlight
+SCREENOFF=
+[ "${SFREAL_SCREENOFF:-1}" = 1 ] && [ -e /sys/class/backlight/nano7-backlight ] && [ -w $BLP ] && SCREENOFF=1
 # mce: Sailfish's mode control (display state, keys, blanking); lipstick shows its window when mce says the display is on
 [ "${SFREAL_MCE:-1}" = 1 ] && { mce ${SFREAL_MCE_ARGS:-} & say "mce started at $(up) s"
-    # mce has no backlight to drive on the nano, so keep the panel on: lipstick
-    # stops drawing when mce blanks, and the screen looks frozen (eighth iPod
-    # test, 5 Dec: Sailfish left alone for a few minutes). This used to be
-    # one try 4 s after mce started, early enough in the emulator but most
-    # likely not on the slower iPod (mcetool fails until mce is on D-Bus).
-    # Now tried every 5 s until mcetool succeeds, for up to 5 minutes; blank
-    # inhibit "stay-on" as well.
+    # Never blank while Sailfish starts (and for good without the backlight):
+    # tried every 5 s until mcetool succeeds (it fails until mce is on
+    # D-Bus; one try 4 s after mce came too early on the iPod), for up to 5
+    # minutes; blank inhibit "stay-on" as well. A long Power press (mce:
+    # shut down) does what a short one does: dsme here cannot shut down.
     [ "${SFREAL_NEVERBLANK:-1}" = 1 ] && ( n=0
         while [ $n -lt 60 ]; do
             n=$((n + 1)); sleep 5
             mcetool --set-never-blank=enabled >/dev/null 2>&1 && mcetool --set-inhibit-mode=stay-on >/dev/null 2>&1 &&
-                { say "display never blanks (mcetool, try $n, $(up) s)"; break; }
-        done ) & }
+                { say "display never blanks while Sailfish starts (mcetool, try $n, $(up) s)"; break; }
+        done
+        mcetool --set-display-on-long-powerkey-press-actions=blank,tklock \
+            --set-display-off-long-powerkey-press-actions=unblank >/dev/null 2>&1
+        [ -n "$SCREENOFF" ] || exit 0
+        # mce starts with the screen "off" (a proximity sensor it takes for
+        # covered until told otherwise), so its first Power press only
+        # turned it "on" (NanoEmu, 10 Dec): no proximity or light sensor
+        # here, and the screen on as mce sees it. Then the backlight follows
+        # mce (when stage 1 turned it on, mce's own start switched the
+        # backlight off for 13 s while Sailfish started)
+        mcetool --set-ps-mode=disabled --set-als-mode=disabled -U >/dev/null 2>&1
+        echo 1 > $BLP && say "the backlight follows mce ($(up) s)"
+        # once the home screen is up (the compositor's socket, then a minute),
+        # the screen goes off by itself after a minute without a touch, as on
+        # a phone (Settings, Display: 15 s to 10 minutes), and the lock
+        # screen after 30 s (Jolla's 10 s is short for the iPod's speed). The
+        # brightness is the one set in Settings.
+        n=0; while [ ! -S /run/user/0/wayland-0 ] && [ $n -lt 600 ]; do n=$((n + 1)); sleep 1; done
+        sleep 60
+        mcetool --set-dim-timeout=60 --set-blank-from-lockscreen-timeout=30 \
+            --set-inhibit-mode=disabled --set-never-blank=disabled >/dev/null 2>&1 &&
+            say "the screen goes off after a minute without a touch, and with Power ($(up) s)" ) & }
 # read-ahead 4 KB on the image and the flash (stage 1 sets 16): a page that
 # was dropped from memory costs less flash to read again (NanoEmu at the
 # iPod's speed, 7 Dec: 28% less read from flash over a run, Calculator and
@@ -84,15 +156,82 @@ export QT_QPA_EVDEV_TOUCHSCREEN_PARAMETERS=${QT_QPA_EVDEV_TOUCHSCREEN_PARAMETERS
 dconf write /desktop/jolla/components/screen_rotation_angle 0 2>/dev/null
 dconf write /desktop/sailfish/silica/default_allowed_orientations 1 2>/dev/null
 dconf write /desktop/sailfish/silica/theme_pixel_ratio ${SFREAL_RATIO:-0.45} 2>&1 | head -2
-# The wallpaper: our own small one at panel size, for home and apps.
-# Jolla's ambience pictures (jolla-preload-ambiences, 540 x 1600) are in the
-# 1.1.6.27 repo, but set directly as the home picture the home screen
-# stayed black (NanoEmu, 4 Dec). Most likely because the home screen moves
-# its wallpaper by offsets meant for a picture as wide as the screen
-# (ambienced, not run here, scales it so). Left for later.
-dconf write /desktop/jolla/background/portrait/home_picture_filename "'${SFREAL_WALLPAPER:-/usr/share/nano-sfreal/wallpaper.jpg}'" 2>/dev/null
-dconf write /desktop/jolla/background/portrait/app_picture_filename "'${SFREAL_WALLPAPER:-/usr/share/nano-sfreal/wallpaper.jpg}'" 2>/dev/null
+# The wallpaper. Jolla's default ambience (its picture and its colours)
+# when the iPod has it: Sailfish/ambience.png and ambience.txt, made on the
+# Mac from Jolla's package by mkambience.py (no Jolla pictures in the kit),
+# put here by stage 1 (/usr/share/nano-sfreal/ambience.*). The picture is
+# as wide as the panel: the home screen moves its wallpaper by offsets
+# meant for that (Jolla's 540 x 1600 picture set directly left the home
+# screen black, NanoEmu, 4 Dec; ambienced, not run here, scales it so).
+# Without it: our own plain one at panel size, as before.
+WP=/usr/share/nano-sfreal/wallpaper.jpg
+if [ -z "${SFREAL_WALLPAPER:-}" ] && [ -s /usr/share/nano-sfreal/ambience.png ]; then
+    WP=/usr/share/nano-sfreal/ambience.png
+    # the ambience's colours: lines "highlight=#RRGGBB" (Silica's keys)
+    while IFS== read -r k v; do
+        case "$k=$v" in
+            highlight=\#[0-9A-Fa-f]*|secondaryHighlight=\#[0-9A-Fa-f]*|primary=\#[0-9A-Fa-f]*|secondary=\#[0-9A-Fa-f]*)
+                dconf write /desktop/jolla/theme/color/$k "'$v'" 2>/dev/null ;;
+        esac
+    done < /usr/share/nano-sfreal/ambience.txt 2>/dev/null
+    say "wallpaper: $(sed -n 's/^name=//p' /usr/share/nano-sfreal/ambience.txt 2>/dev/null) (Jolla's ambience, from the iPod)"
+fi
+dconf write /desktop/jolla/background/portrait/home_picture_filename "'${SFREAL_WALLPAPER:-$WP}'" 2>/dev/null
+dconf write /desktop/jolla/background/portrait/app_picture_filename "'${SFREAL_WALLPAPER:-$WP}'" 2>/dev/null
 say "dconf done at $(up) s"
+# Settings for an iPod, in the RAM layer over the image (Jolla's files are
+# changed here, on the iPod, never shipped). Kit-22 on the iPod showed
+# adaptive brightness, GPS and location, and an About page with "0.0" over
+# "0.0" and a type approval mark. Hidden: what the iPod has not got or what
+# cannot work here (no SIM, network, location, sound, battery readout,
+# clock service, USB modes, software installs; pages that would restart:
+# Reset, Language, Developer mode; Device lock, whose code nothing here
+# keeps). Kept: Display (brightness, blank after), Shortcuts, About,
+# Applications.
+if [ "${SFREAL_SETTINGS:-1}" = 1 ] && [ -d /usr/share/jolla-settings/entries ]; then
+    E=/usr/share/jolla-settings/entries P=/usr/share/jolla-settings/pages
+    for f in accounts battery datetime developermode devicelock gps language pin reset sideloading sounds sync usb; do
+        rm -f $E/$f.json
+    done
+    # Display: no light sensor (adaptive brightness), charger state or
+    # rotation sensor here
+    [ -f $P/display/display.qml ] && sed -i \
+        -e '/^ *id: adaptiveDimmingSwitch$/a\
+                visible: false' \
+        -e '/text: qsTrId("settings_display-la-display_on_charger")$/a\
+                visible: false' \
+        -e '/^ *id: orientationLockCombo$/a\
+                visible: false' $P/display/display.qml
+    # About: the maker and model; no IMEI, WLAN or Bluetooth address, no
+    # Jolla type approval; no disk circle (it measured the RAM layer: 0.0
+    # of 0.0 GB). The version comes from /etc/os-release below.
+    [ -f $P/about/about.qml ] && sed -i \
+        -e '/^ *id: diskUsageArea$/a\
+                visible: false' \
+        -e '/label: qsTrId("settings_about-la-manufacturer")$/a\
+                    value: "Apple"' \
+        -e '/label: qsTrId("settings_about-la-product_name")$/a\
+                    value: "iPod nano (7th generation)"' \
+        -e '/label: qsTrId("settings_about-la-imei")$/a\
+                    visible: false' \
+        -e '/label: qsTrId("settings_about-la-wlan_mac_address")$/a\
+                    visible: false' \
+        -e '/label: qsTrId("settings_about-la-bluetooth_address")$/a\
+                    visible: false' \
+        -e '/source: "graphic-brand-icasa.png"$/a\
+                visible: false' $P/about/about.qml
+    say "Settings: $(ls $E | wc -l) entry files; Display $(grep -c 'visible: false' $P/display/display.qml 2>/dev/null) hidden, About $(grep -c 'visible: false\|value: "Apple"\|value: "iPod' $P/about/about.qml 2>/dev/null) changed"
+fi
+# what About reads (sailfish-version, which writes these, is not in the image)
+[ -f /etc/os-release ] || printf '%s\n' 'NAME="Sailfish OS"' 'ID=sailfishos' 'VERSION="1.1.6.27"' \
+    'VERSION_ID=1.1.6.27' 'PRETTY_NAME="Sailfish OS 1.1.6.27"' > /etc/os-release
+[ -f /etc/hw-release ] || printf '%s\n' 'NAME="iPod nano (7th generation)"' 'ID=ipodnano7' \
+    "VERSION_ID=\"Linux $(uname -r)\"" 'PRETTY_NAME="iPod nano (7th generation)"' > /etc/hw-release
+# the Home button (a short press): nano-homekey calls NanoHomeKey.qml, which
+# the compositor gets here
+C=/usr/share/lipstick-jolla-home-qt5/compositor.qml
+[ -x /usr/bin/nano-homekey ] && [ -f ${C%/*}/compositor/NanoHomeKey.qml ] && ! grep -q 'NanoHomeKey {}' $C &&
+    sed -i 's/^    PeekFilter {$/    NanoHomeKey {}\n\n    PeekFilter {/' $C
 HOMEAPP=${SFREAL_HOME:-lipstick}
 APP=${SFREAL_APP:-}
 if [ "$HOMEAPP" = lipstick ]; then
@@ -111,6 +250,8 @@ if [ "$HOMEAPP" = lipstick ]; then
     # the compositor is up: the start-up status lines at the bottom of the
     # panel (from stage 1, the os-tiles linux.bin) go away a minute later
     echo 1 > /dev/.nano7-booted
+    # Home (a short press): the home screen, or the screen on (homekey.c)
+    grep -q 'NanoHomeKey {}' $C 2>/dev/null && ( nano-homekey; say "nano-homekey stopped ($?)" ) &
 fi
 if [ -n "$APP" ]; then
     say "starting $APP at $(up) s"

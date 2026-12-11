@@ -66,6 +66,8 @@ KOUT    := $(OUT)/kernel
 # A fixed build time and number, so the same sources give the same
 # linux.bin byte for byte (it is in `uname -v` and the initramfs dates).
 BUILD_TIME ?= 2026-11-29T00:00:00Z
+# GNU date's -d for the kernel's initramfs times on a Mac (tools/gnudate/date)
+export PATH := $(CURDIR)/tools/gnudate:$(PATH)
 BBSRC   := $(OUT)/busybox-$(BUSYBOX_VER)
 MUSLSRC := $(OUT)/musl-$(MUSL_VER)
 SYSROOT := $(OUT)/sysroot
@@ -270,8 +272,26 @@ $(OUT)/music: sound/music.c sound/itdb.c sound/itdb.h initramfs/ui.h sound/nanos
 $(OUT)/font8x8.h: $(OUT)/.src-linux
 	python3 tools/font2h.py $(KSRC)/lib/fonts/font_8x8.c > $@
 
+$(OUT)/nanosave: initramfs/nanosave.c $(SYSROOT)/lib/libc.a
+	SYSROOT=$(SYSROOT) CROSS=$(CROSS) $(UCC) -O2 -Wall -Wextra -o $@ $<
+	$(CROSS)strip $@
+
 $(OUT)/term: initramfs/term.c $(OUT)/font8x8.h $(SYSROOT)/lib/libc.a
 	SYSROOT=$(SYSROOT) CROSS=$(CROSS) $(UCC) -O2 -Wall -I$(OUT) -o $@ $<
+
+# the GPU test for the Linux tile (/dev/mbx, kernel/arch/arm/mach-nano7/mbx.c)
+$(OUT)/mbxtest: initramfs/mbxtest.c $(SYSROOT)/lib/libc.a
+	SYSROOT=$(SYSROOT) CROSS=$(CROSS) $(UCC) -O2 -Wall -Wextra -o $@ $<
+	$(CROSS)strip $@
+
+# sfgl: EGL and OpenGL ES 2.0 on the GPU for Sailfish's home screen
+# (sailfish-real/gpu), with sailfish-real/jcc against Jolla's glibc
+$(OUT)/sfgl/libGLESv2.so.2: $(wildcard sailfish-real/gpu/*.c sailfish-real/gpu/*.h sailfish-real/gpu/*.inc sailfish-real/gpu/*.sh) sailfish-real/jcc
+	SFOS_SYSROOT=$(SFOS_SYSROOT) sh sailfish-real/gpu/build.sh $(OUT)/sfgl
+
+# n7gl: SurfaceFlinger's GL on the GPU, for Android 4.x (android/gpu), clang + lld
+$(OUT)/n7gl/libGLES_n7.so: $(wildcard android/gpu/*.c android/gpu/*.h android/gpu/*.py android/gpu/*.sh) android/gpu/names.txt
+	sh android/gpu/build.sh $(OUT)/n7gl
 
 # the Settings tile (the USB serial console switch)
 $(OUT)/settings: initramfs/settings.c initramfs/ui.h $(OUT)/font8x8.h $(SYSROOT)/lib/libc.a

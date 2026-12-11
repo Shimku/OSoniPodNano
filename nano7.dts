@@ -189,5 +189,14 @@
 			reg = <0x38900000 0x1000>, <0x38300000 0x1000>, <0x3d800000 0x1000>;
 			apple,fb-address = <0x0be00000>;
 		};
+
+		/* PowerVR MBX Lite: core and MMU, TA FIFO, doorbell, then the
+		 * power (PSC) and clock blocks it shares with others; nothing is
+		 * touched until /dev/mbx is opened (mbx.c) */
+		mbx@3b000000 {
+			compatible = "apple,s5l8740-mbx";
+			reg = <0x3b000000 0x4000>, <0x3b800000 0x1000>, <0x3bc00000 0x1000>,
+			      <0x39700000 0x1000>, <0x3c500000 0x1000>;
+		};
 	};
 };

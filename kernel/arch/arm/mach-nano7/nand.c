@@ -45,6 +45,7 @@
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
+#include "nand-save.h"
 
 /* ---- The read list -------------------------------------------------- */
 
@@ -118,6 +119,8 @@ struct nanda {
 	struct gendisk *disk;
 	int major;
 	u8 last_st;
+	struct device *dev;
+	struct nanda_pool pool;		/* the write pool, if the app granted one */
 };
 
 /* The only MMIO write in this file. */
@@ -577,6 +580,7 @@ static int lookup_extent(struct nanda *n, u32 blk, u32 *vpn, u32 *lba)
 }
 
 static const u8 zero4k[4096];
+static struct nanda *nanda_the;		/* for nand_save.c */
 
 /* One 4 KB block of the volume; blocks not in the map read as zeros. */
 static int read_block(struct nanda *n, u32 blk, const u8 **out)
@@ -745,6 +749,48 @@ static void nanda_why(struct device *dev, const void __iomem *map)
  * reserved}, then 8-byte runs {vpn_start, count4k} that follow each other
  * from block 0; both CRCs cover everything after the 48-byte header.
  */
+/* The write pool after the runs (header flag bit 1): its own CRC-32 over
+ * the 16 bytes from start_seq_lo and the entries, as the iOS app makes it.
+ * Only read here; nand_save.c decides whether to use it. */
+#define N31W_MAGIC		0x5731334eu	/* "N31W" */
+static void nanda_load_pool(struct device *dev, struct nanda *n,
+			    const void __iomem *p, size_t room)
+{
+	u32 h[8], crc, i;
+	u8 *e;
+
+	if (room < sizeof(h))
+		return;
+	memcpy_fromio(h, p, sizeof(h));
+	if (h[0] != N31W_MAGIC || h[1] != 1 || !h[5] || h[5] > NANDA_POOL_MAX ||
+	    sizeof(h) + h[5] * 4 > room) {
+		dev_info(dev, "no write pool in the map\n");
+		return;
+	}
+	e = kmalloc(16 + h[5] * 4, GFP_KERNEL);
+	if (!e)
+		return;
+	memcpy(e, &h[2], 16);
+	memcpy_fromio(e + 16, p + sizeof(h), h[5] * 4);
+	crc = ~crc32_le(~0u, e, 16 + h[5] * 4);
+	if (crc != h[6]) {
+		dev_err(dev, "write pool damaged (CRC 0x%08x, expected 0x%08x): not used\n", crc, h[6]);
+		kfree(e);
+		return;
+	}
+	n->pool.start_seq = (u64)h[3] << 32 | h[2];
+	n->pool.reported_lba = h[4];
+	n->pool.count = h[5];
+	for (i = 0; i < h[5]; i++) {
+		n->pool.band[i].band = e[16 + 4 * i] | e[17 + 4 * i] << 8;
+		n->pool.band[i].needs_erase = e[18 + 4 * i];
+		n->pool.band[i].good_bm = e[19 + 4 * i];
+	}
+	kfree(e);
+	dev_info(dev, "write pool: %u free superblocks, sequence from 0x%llx\n",
+		 n->pool.count, n->pool.start_seq);
+}
+
 static int nanda_load_map(struct device *dev, struct nanda *n,
 			  const void __iomem *map, size_t size)
 {
@@ -807,6 +853,9 @@ static int nanda_load_map(struct device *dev, struct nanda *n,
 	vfree(tmp);
 	dev_info(dev, "storage map v%u: %u runs, %u MB\n", n->hdr.version,
 		 n->hdr.num_extents, n->hdr.total_sectors512 >> 11);
+	if (IS_ENABLED(CONFIG_NANO7_NAND_SAVE) && (n->hdr.flags & 2))
+		nanda_load_pool(dev, n, map + offsetof(struct n31n_hdr, good_bank_bm) + body,
+				size - offsetof(struct n31n_hdr, good_bank_bm) - body);
 	return 0;
 }
 
@@ -832,6 +881,7 @@ static int nanda_probe(struct platform_device *pdev)
 	if (!n)
 		return -ENOMEM;
 	mutex_init(&n->lock);
+	n->dev = dev;
 	n->fmc = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(n->fmc))
 		return PTR_ERR(n->fmc);
@@ -922,8 +972,91 @@ static int nanda_probe(struct platform_device *pdev)
 	}
 	dev_info(dev, "/dev/nanda: %u MB, read-only, %u map runs\n",
 		 n->hdr.total_sectors512 >> 11, n->hdr.num_extents);
+	nanda_the = n;
 	return 0;
 }
+
+/* ---- For the save driver (nand-save.h): reads and the map only ------- */
+
+#ifdef CONFIG_NANO7_NAND_SAVE
+struct nanda *nanda_get(void) { return nanda_the; }
+struct device *nanda_device(struct nanda *n) { return n->dev; }
+const struct nanda_pool *nanda_pool(struct nanda *n) { return &n->pool; }
+void nanda_lock(struct nanda *n) { mutex_lock(&n->lock); }
+void nanda_unlock(struct nanda *n) { mutex_unlock(&n->lock); }
+void __iomem *nanda_fmc(struct nanda *n) { return n->fmc; }
+u32 nanda_vblk_pages(struct nanda *n) { return n->hdr.vblk_pages; }
+u32 nanda_read_mode(struct nanda *n) { return n->mode; }
+u32 nanda_die_blocks(struct nanda *n) { return n->hdr.die_blocks; }
+u8 nanda_good_banks(struct nanda *n, u32 band)
+{
+	return band < N31N_BM_BYTES ? n->hdr.good_bank_bm[band] : 0;
+}
+
+int nanda_lookup(struct nanda *n, u32 blk, u32 *vpn, u32 *ftl_lba)
+{
+	if ((u64)blk * 8 >= n->hdr.total_sectors512)
+		return -ERANGE;
+	return lookup_extent(n, blk, vpn, ftl_lba);
+}
+
+int nanda_vpn_phys(struct nanda *n, u32 vpn, unsigned int *ce, u32 *row,
+		   unsigned int *sect)
+{
+	return vpn_to_phys(n, vpn, ce, row, sect);
+}
+
+int nanda_read_block(struct nanda *n, u32 blk, u8 *out)
+{
+	const u8 *src;
+	int r = read_block(n, blk, &src);
+
+	if (!r)
+		memcpy(out, src, 4096);
+	return r;
+}
+
+int nanda_read_page(struct nanda *n, unsigned int ce, u32 row, u32 meta[4][4],
+		    u8 *out)
+{
+	int r = fmc_read_page(n, n->mode, ce, row, meta, out);
+
+	if (r)
+		fmc_quiesce(n);
+	return r;
+}
+
+void nanda_forget_band(struct nanda *n, u32 band)
+{
+	unsigned int i;
+
+	for (i = 0; i < PCACHE_SLOTS; i++)
+		if (n->pc[i].valid && ((n->pc[i].row >> 8) & 0x7ffu) == band)
+			n->pc[i].valid = false;
+}
+
+void nanda_quiesce(struct nanda *n) { fmc_quiesce(n); }
+
+/* Does the map put any block of the volume in this band (superblock)? The
+ * save driver asks before it erases or writes a band, so a band the iOS app
+ * granted by mistake while it holds live data of the volume is never
+ * touched, whatever the grant says. */
+bool nanda_band_live(struct nanda *n, u32 band)
+{
+	u64 lo = (u64)band * n->hdr.vblk_pages * 4, hi = lo + (u64)n->hdr.vblk_pages * 4;
+	u32 i;
+
+	for (i = 0; i < n->hdr.num_extents; i++) {
+		const struct n31n_extent *e = &n->ext[i];
+
+		if (!e->count4k || e->vpn_start >= n->hdr.unmapped_vpn)
+			continue;
+		if (e->vpn_start < hi && (u64)e->vpn_start + e->count4k > lo)
+			return true;
+	}
+	return false;
+}
+#endif
 
 static const struct of_device_id nanda_of_match[] = {
 	{ .compatible = "apple,s5l8740-nand-ro" },

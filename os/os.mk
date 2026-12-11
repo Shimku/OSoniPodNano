@@ -8,6 +8,8 @@
 # music: /init.linux (os/no-home) only says that nothing could start and
 # waits for Home.
 #   make os-tiles   -> $(OSOUT)/linux-os.bin     (= the kit's iOS/linux.bin, 62 MB level)
+#                      SAVE=1: with nand_save.c (CONFIG_NANO7_NAND_SAVE) and ext4
+#                      (Android's /data on a save file), tests only
 #                      $(OSOUT)/linux-os-bt.bin  (58 MB: the Bluetooth-on level, tests only)
 OSOUT   := $(OUT)/os
 OSKOUT  := $(OSOUT)/kernel
@@ -16,17 +18,42 @@ OSKMAKE := $(MAKE) -C $(AKSRC) O=$(OSKOUT) ARCH=arm CROSS_COMPILE=$(CROSS) -j$(J
            KBUILD_BUILD_VERSION=1 KBUILD_BUILD_TIMESTAMP=$(BUILD_TIME)
 
 OS_FILES := $(BBSRC)/busybox $(OUT)/term $(OUT)/llm $(TLLM_DIR)/model-260K.bin $(OUT)/TINY.BIN \
-            $(TOUT)/eacpipe android/tile/init android/rootfs/init os/no-home \
-            android/files/iPod_nano_buttons.kl initramfs/usbserial initramfs/usbconsole initramfs/nano-shot os/nano-shrc
+            $(TOUT)/eacpipe $(TOUT)/nanologd android/tile/init android/rootfs/init os/no-home \
+            android/files/iPod_nano_buttons.kl initramfs/usbserial initramfs/usbconsole initramfs/nano-shot os/nano-shrc $(OUT)/mbxtest $(OUT)/n7gl/libGLES_n7.so \
+            sailfish-real/rootfs/usr/bin/invoker os/savetest2.sh $(OUT)/nanosave sailfish-real/rootfs/init $(OSOUT)/nano-homekey \
+            sailfish-real/rootfs/usr/share/lipstick-jolla-home-qt5/compositor/NanoHomeKey.qml \
+            sailfish-real/rootfs/usr/share/jolla-settings/entries/nano-sections.json
+# sfgl (Sailfish's home screen on the GPU) needs Jolla's glibc sysroot to
+# link (sailfish-real/openlibs.py makes it): built when SFOS_SYSROOT is given,
+# else left out (stage 1 then says "this linux.bin has no sfgl")
+ifneq ($(SFOS_SYSROOT),)
+OS_FILES += $(OUT)/sfgl/libGLESv2.so.2
+SFGL_SED := s\#@SFGL_GLES@\#$(OUT)/sfgl/libGLESv2.so.2\#; s\#@SFGL_EGL@\#$(OUT)/sfgl/libEGL.so.1\#
+else
+SFGL_SED := /@SFGL_/d
+endif
+
+# the Home button in Sailfish (sailfish-real/homekey.c): static, like the
+# tile's helpers, so it needs nothing from the Sailfish image but its tools
+$(OSOUT)/nano-homekey: sailfish-real/homekey.c $(SYSROOT)/lib/libc.a
+	mkdir -p $(OSOUT)
+	SYSROOT=$(SYSROOT) CROSS=$(CROSS) $(UCC) -O2 -Wall -Wextra -o $@ $<
+	$(CROSS)strip $@
 
 $(OSOUT)/initramfs.list: os/files.list $(OS_FILES)
 	mkdir -p $(OSOUT)
 	sed -e "s#@BUSYBOX@#$(BBSRC)/busybox#; s#@TILEINIT@#$(CURDIR)/android/tile/init#" \
 	    -e "s#@NOHOME@#$(CURDIR)/os/no-home#; s#@STAGE1@#$(CURDIR)/android/rootfs/init#" \
-	    -e "s#@EACPIPE@#$(TOUT)/eacpipe#; s#@KEYLAYOUT@#$(CURDIR)/android/files/iPod_nano_buttons.kl#" \
+	    -e "s#@EACPIPE@#$(TOUT)/eacpipe#; s#@NANOLOGD@#$(TOUT)/nanologd#; s#@KEYLAYOUT@#$(CURDIR)/android/files/iPod_nano_buttons.kl#" \
 	    -e "s#@TERM@#$(OUT)/term#; s#@LLM@#$(OUT)/llm#; s#@MODEL@#$(TLLM_DIR)/model-260K.bin#" \
 	    -e "s#@TINY21@#$(OUT)/TINY.BIN#; s#@USBSERIAL@#$(CURDIR)/initramfs/usbserial#" \
-	    -e "s#@USBCONSOLE@#$(CURDIR)/initramfs/usbconsole#; s#@NANOSHRC@#$(CURDIR)/os/nano-shrc#; s#@NANOSHOT@#$(CURDIR)/initramfs/nano-shot#" os/files.list > $@.tmp
+	    -e "s#@USBCONSOLE@#$(CURDIR)/initramfs/usbconsole#; s#@NANOSHRC@#$(CURDIR)/os/nano-shrc#; s#@NANOSHOT@#$(CURDIR)/initramfs/nano-shot#; s#@MBXTEST@#$(OUT)/mbxtest#; s#@N7GL@#$(OUT)/n7gl/libGLES_n7.so#" \
+	    -e "s#@NANOSAVE@#$(OUT)/nanosave#; s#@SAVETEST2@#$(CURDIR)/os/savetest2.sh#" \
+	    -e "s#@SFINVOKER@#$(CURDIR)/sailfish-real/rootfs/usr/bin/invoker#" \
+	    -e "s#@SFINIT@#$(CURDIR)/sailfish-real/rootfs/init#; s#@SFHOMEKEY@#$(OSOUT)/nano-homekey#" \
+	    -e "s#@SFHOMEQML@#$(CURDIR)/sailfish-real/rootfs/usr/share/lipstick-jolla-home-qt5/compositor/NanoHomeKey.qml#" \
+	    -e "s#@SFSECTIONS@#$(CURDIR)/sailfish-real/rootfs/usr/share/jolla-settings/entries/nano-sections.json#" \
+	    -e "$(SFGL_SED)" os/files.list > $@.tmp
 	! grep -n '@[A-Z0-9]*@' $@.tmp
 	mv $@.tmp $@
 
@@ -35,6 +62,8 @@ $(OSKOUT)/.config: $(AOUT)/.src kernel/nano7.config android/kernel/android.confi
 	cat kernel/nano7.config android/kernel/android.config > $(OSKOUT)/tile.fragment
 	echo 'CONFIG_INITRAMFS_SOURCE="$(OSOUT)/initramfs.list"' >> $(OSKOUT)/tile.fragment
 	echo 'CONFIG_INITRAMFS_COMPRESSION_NONE=y' >> $(OSKOUT)/tile.fragment
+	$(if $(filter 1,$(SAVE)),printf 'CONFIG_NANO7_NAND_SAVE=y\nCONFIG_EXT4_FS=y\n' >> $(OSKOUT)/tile.fragment)
+	cp -r kernel/arch $(AKSRC)/	# this tree's Kconfig (new options) before configuring
 	$(OSKMAKE) KCONFIG_ALLCONFIG=$(OSKOUT)/tile.fragment allnoconfig >/dev/null
 	python3 android/check_config.py $(OSKOUT)/.config android/kernel/android.config
 

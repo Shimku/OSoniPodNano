@@ -4,9 +4,13 @@
 # this Mac with mac/make-sfos-real-image.sh) in the iPod's Sailfish folder,
 # where the Sailfish Home tile starts it. Plain file copies, nothing else.
 #
-#   sh copy-sfos-real.sh           copy images/iPod/Sailfish/sailfish.sqfs
-#   sh copy-sfos-real.sh --check   only look
-#   sh copy-sfos-real.sh --undo    put back the image that was there before
+#   sh copy-sfos-real.sh             copy images/iPod/Sailfish/sailfish.sqfs (and
+#                                    the ambience, if made)
+#   sh copy-sfos-real.sh --ambience  copy only Jolla's ambience (wallpaper and
+#                                    colours: ambience.png, ambience.txt, from
+#                                    mac/make-sfos-real-image.sh --ambience)
+#   sh copy-sfos-real.sh --check     only look
+#   sh copy-sfos-real.sh --undo      put back what was there before
 #
 # Needs the OS tiles kit named in tiles-NAME.txt on the iPod first (its
 # copy-os-tiles.sh):
@@ -19,9 +23,10 @@
 #   tiles-SHA256SUMS.txt);
 # - the image matches images/BUILT-SHA256SUMS.txt (written when it was made);
 # - there is room on the iPod.
-# The iPod's Sailfish/sailfish.sqfs, if there is one, is first copied
-# to ~/nano7-tests/ipod-originals/sfos-real-extra/<time>/ and checked. The new
-# image is copied under a temporary name, read back and checked.
+# The iPod's file (Sailfish/sailfish.sqfs, ambience.png, ambience.txt), if
+# there is one, is first copied to ~/nano7-tests/ipod-originals/
+# sfos-real-extra/<time>/ and checked. Each new file is copied under a
+# temporary name, read back and checked. POSIX sh: a Mac or Linux.
 #
 # Settings for tests only: IPOD_VOLUME, IPOD_ORIGINALS, NABASE_BACKUPS,
 # IPOD_TEST_DIR=1 (accept a plain folder as the iPod), IPOD_FREE_KB.
@@ -35,6 +40,7 @@ SAVE_TOP=$ORIG/sfos-real-extra
 RECORD="$SAVE_TOP/last-copy.txt"
 FRECORD="$ORIG/sfos-extra/last-copy.txt"   # only to name its Nemo image in --check
 IMG=Sailfish/sailfish.sqfs
+AMB="Sailfish/ambience.png Sailfish/ambience.txt"
 TNAME=$(cat "$KIT/tiles-NAME.txt" 2>/dev/null); TNAME=${TNAME:-the OS tiles kit}
 MAX_AGE_MIN=120
 SPARE_MB=10
@@ -64,7 +70,8 @@ case "${1:-}" in
 "") ;;
 --check) MODE=check ;;
 --undo) MODE=undo ;;
-*) sed -n '8,10p' "$0"; exit 2 ;;
+--ambience) MODE=ambience ;;
+*) sed -n '8,14p' "$0"; exit 2 ;;
 esac
 [ -f "$FSUMS" ] || die "tiles-SHA256SUMS.txt is not next to this script"
 LINUX_SHA=$(sed -n 's/^\([0-9a-f]\{64\}\)  iPod\/iOS\/linux.bin$/\1/p' "$FSUMS")
@@ -93,16 +100,17 @@ VOL=${IPOD_VOLUME:-${BVOL:-/Volumes/IPOD}}
 [ -z "$BVOL" ] || [ "$VOL" = "$BVOL" ] || die "the iPod is at $VOL but the backup was made from $BVOL"
 # without a nano7kit backup to say where the iPod is: /Volumes/IPOD, or the
 # one disk that looks like an iPod with NanoApps (an Apps folder, and a
-# NanoApps or iOS folder); IPOD_VOLUME=/Volumes/NAME picks one by hand
+# NanoApps or iOS folder; macOS mounts disks in /Volumes, Linux in
+# /media/USER or /run/media/USER); IPOD_VOLUME=FOLDER picks one by hand
 if [ -z "${IPOD_VOLUME:-}" ] && [ -z "$BVOL" ] && [ ! -d "$VOL/Apps" ]; then
 	found=; n=0
-	for v in /Volumes/*; do
+	for v in /Volumes/* /media/*/* /run/media/*/* /media/* /mnt/*; do
 		[ -d "$v/Apps" ] && { [ -d "$v/NanoApps" ] || [ -d "$v/iOS" ]; } && { found=$v; n=$((n + 1)); }
 	done
-	[ $n -gt 1 ] && die "more than one iPod-like disk; say which: IPOD_VOLUME=/Volumes/NAME sh $0"
+	[ $n -gt 1 ] && die "more than one iPod-like disk; say which: IPOD_VOLUME=FOLDER (where the iPod is mounted) sh $0"
 	[ -n "$found" ] && VOL=$found
 fi
-[ -d "$VOL/Apps" ] || die "no iPod with NanoApps at $VOL (no Apps folder). Put it in Disk Mode and wait for Finder to show it."
+[ -d "$VOL/Apps" ] || die "no iPod with NanoApps at $VOL (no Apps folder). Put it in Disk Mode and wait until the computer shows it (Finder, or the file manager on Linux)."
 if [ "${IPOD_TEST_DIR:-0}" != 1 ]; then
 	mp=$(df -P "$VOL" | awk 'NR == 2 { for (i = 1; i <= 5; i++) $i = ""; sub(/^ +/, ""); print }')
 	[ "$mp" = "$VOL" ] || die "$VOL is not a mounted disk"
@@ -110,21 +118,30 @@ fi
 echo "iPod:    $VOL"
 [ -n "$LAST" ] && echo "Backup:  $(dirname "$LAST")"
 
-BUILT=
-[ -f "$ISUMS" ] && BUILT=$(sed -n 's/^\([0-9a-f]\{64\}\)  iPod\/Sailfish\/sailfish.sqfs$/\1/p' "$ISUMS")
+# the check number a file had when it was made (images/BUILT-SHA256SUMS.txt)
+built() { [ -f "$ISUMS" ] && sed -n "s|^\([0-9a-f]\{64\}\)  iPod/$1\$|\1|p" "$ISUMS" | tail -n 1; }
+cur() { if [ -f "$VOL/$1" ]; then sha "$VOL/$1"; else echo missing; fi; }
+BUILT=$(built $IMG)
 FIMG=$( [ -f "$FRECORD" ] && sed -n "s|^hash \([0-9a-f]*\) $IMG\$|\1|p" "$FRECORD" | tail -n 1)
-cur_img=missing; [ -f "$VOL/$IMG" ] && cur_img=$(sha "$VOL/$IMG")
-cur_linux=missing; [ -f "$VOL/iOS/linux.bin" ] && cur_linux=$(sha "$VOL/iOS/linux.bin")
+cur_img=$(cur $IMG)
+cur_linux=$(cur iOS/linux.bin)
 
 if [ "$MODE" = check ]; then
 	if [ "$cur_linux" = "$LINUX_SHA" ]; then echo "  iOS/linux.bin          $TNAME's (starts the Sailfish tile)"
 	else echo "  iOS/linux.bin          NOT $TNAME's: copy $TNAME first (its copy-os-tiles.sh)"; fi
 	if [ "$cur_img" = missing ]; then st="not on the iPod"
-	elif [ -n "$BUILT" ] && [ "$cur_img" = "$BUILT" ]; then st="the real Sailfish OS image built on this Mac"
+	elif [ -n "$BUILT" ] && [ "$cur_img" = "$BUILT" ]; then st="the real Sailfish OS image built on this computer"
 	elif [ -n "$FIMG" ] && [ "$cur_img" = "$FIMG" ]; then st="sfos-extra's Nemo image"
 	else st="another file"; fi
 	echo "  $IMG  $st"
-	[ -n "$BUILT" ] || echo "  (no image built yet: sh mac/make-sfos-real-image.sh)"
+	for f in $AMB; do
+		c=$(cur $f); b=$(built $f)
+		if [ "$c" = missing ]; then st="not on the iPod (Sailfish's own plain wallpaper)"
+		elif [ -n "$b" ] && [ "$c" = "$b" ]; then st="Jolla's ambience made on this computer"
+		else st="another file"; fi
+		printf '  %-24s %s\n' "$f" "$st"
+	done
+	[ -n "$BUILT" ] || echo "  (no image made yet: sh mac/make-sfos-real-image.sh)"
 	echo "SFOS_REAL_CHECK_DONE (nothing was changed)"
 	exit 0
 fi
@@ -135,34 +152,53 @@ if [ "$MODE" = undo ]; then
 	[ -f "$RECORD" ] || die "no record of a copy in $SAVE_TOP; nothing to undo"
 	[ "$(sed -n 's/^ipod //p' "$RECORD")" = "$VOL" ] || die "this kit was copied to another iPod place, not $VOL"
 	OLD=$(sed -n 's/^saved-in //p' "$RECORD")
-	h=$(sed -n "s|^hash \([0-9a-f]*\) $IMG\$|\1|p" "$RECORD" | tail -n 1)
-	if [ "$cur_img" != "$h" ]; then
-		echo "left     $IMG (not the file this script copied)"
-	elif [ -f "$OLD/$IMG" ]; then
-		copy_checked "$OLD/$IMG" "$VOL/$IMG" "$(sha "$OLD/$IMG")" || die "putting back $IMG failed; the saved copy is in $OLD"
-		echo "put back $IMG (the one that was there before)"
-	else
-		rm -f "$VOL/$IMG" || die "could not remove $IMG"
-		echo "removed  $IMG (there was none before)"
-	fi
+	# every file this script copied (the last check number it wrote for each)
+	for f in $IMG $AMB; do
+		h=$(sed -n "s|^hash \([0-9a-f]*\) $f\$|\1|p" "$RECORD" | tail -n 1)
+		[ -n "$h" ] || continue
+		if [ "$(cur $f)" != "$h" ]; then
+			echo "left     $f (not the file this script copied)"
+		elif [ -f "$OLD/$f" ]; then
+			copy_checked "$OLD/$f" "$VOL/$f" "$(sha "$OLD/$f")" || die "putting back $f failed; the saved copy is in $OLD"
+			echo "put back $f (the one that was there before)"
+		else
+			rm -f "$VOL/$f" || die "could not remove $f"
+			echo "removed  $f (there was none before)"
+		fi
+	done
 	sync
 	mv "$RECORD" "$RECORD.undone-$STAMP"
-	echo "SFOS_REAL_UNDO_OK: eject the iPod in Finder."
+	echo "SFOS_REAL_UNDO_OK: eject the iPod (sh $(dirname "$0")/eject-ipod.sh, or Finder or the file manager)."
 	exit 0
 fi
 
 # ---- copy -------------------------------------------------------------------
 [ "$cur_linux" = "$LINUX_SHA" ] || die "the iPod's iOS/linux.bin is not $TNAME's (it would not start this image from the Sailfish tile). Copy $TNAME first (its copy-os-tiles.sh, or check with copy-os-tiles.sh --check)."
-[ -n "$BUILT" ] || die "no image built yet. On this Mac: sh $KIT/mac/make-sfos-real-image.sh (README.txt, step 1)"
-SRC="$KIT/images/iPod/$IMG"
-echo "Checking the image..."
-[ -f "$SRC" ] && [ "$(sha "$SRC")" = "$BUILT" ] || die "the image changed or is missing since mac/make-sfos-real-image.sh made it; run that again"
-if [ "$cur_img" = "$BUILT" ]; then echo "same     $IMG"; echo "SFOS_REAL_COPY_OK: eject the iPod in Finder."; exit 0; fi
-need=$(( $(size "$SRC") / 1024 ))
+# what to copy: the image (not with --ambience), and the ambience once made
+LIST=
+if [ "$MODE" = copy ]; then
+	[ -n "$BUILT" ] || die "no image made yet. On this computer: sh $KIT/mac/make-sfos-real-image.sh (README.txt, step 1)"
+	LIST=$IMG
+fi
+for f in $AMB; do
+	if [ -n "$(built $f)" ]; then LIST="$LIST $f"
+	elif [ "$MODE" = ambience ]; then die "no ambience made yet. On this computer: sh $KIT/mac/make-sfos-real-image.sh --ambience"; fi
+done
+echo "Checking the files..."
+need=0; todo=
+for f in $LIST; do
+	b=$(built $f)
+	[ -f "$KIT/images/iPod/$f" ] && [ "$(sha "$KIT/images/iPod/$f")" = "$b" ] ||
+		die "$f changed or is missing since mac/make-sfos-real-image.sh made it; run that again"
+	if [ "$(cur $f)" = "$b" ]; then echo "same     $f"; continue; fi
+	todo="$todo $f"
+	need=$((need + $(size "$KIT/images/iPod/$f") / 1024 + 1))
+	[ -f "$VOL/$f" ] && need=$((need - $(size "$VOL/$f") / 1024))
+done
+[ -n "$todo" ] || { echo "SFOS_REAL_COPY_OK: eject the iPod (sh $(dirname "$0")/eject-ipod.sh, or Finder or the file manager)."; exit 0; }
 free=${IPOD_FREE_KB:-$(df -Pk "$VOL" | awk 'NR == 2 { print $4 }')}
-[ "$cur_img" != missing ] && free=$((free + $(size "$VOL/$IMG") / 1024))
 [ $((need + SPARE_MB * 1024)) -lt "$free" ] || die "not enough room on the iPod. This needs $((need / 1024 + 1)) MB plus $SPARE_MB MB to spare; there is $((free / 1024)) MB. Make room, then run this again."
-echo "Room:    the image is $((need / 1024 + 1)) MB; the iPod has room"
+echo "Room:    $((need / 1024 + 1)) MB to copy; the iPod has room"
 
 if [ -f "$RECORD" ]; then
 	SAVE=$(sed -n 's/^saved-in //p' "$RECORD")
@@ -172,15 +208,20 @@ else
 	mkdir -p "$SAVE" || die "could not make $SAVE"
 	printf 'made %s\nipod %s\nbackup %s\nsaved-in %s\n' "$STAMP" "$VOL" "$(dirname "$LAST")" "$SAVE" > "$RECORD" || die "could not write $RECORD"
 fi
-# 1. keep the iPod's image (if any) before it is replaced
-if [ "$cur_img" != missing ] && [ ! -f "$SAVE/$IMG" ]; then
-	mkdir -p "$SAVE/Sailfish" && cp $CPX "$VOL/$IMG" "$SAVE/$IMG.part" && mv -f "$SAVE/$IMG.part" "$SAVE/$IMG" &&
-		[ "$(sha "$SAVE/$IMG")" = "$cur_img" ] || die "saving the iPod's $IMG to $SAVE failed"
-	echo "kept     $IMG (the iPod's copy, in $SAVE)"
-fi
-# 2. copy under a temporary name, read back, then rename
-echo "hash $BUILT $IMG" >> "$RECORD"
-copy_checked "$SRC" "$VOL/$IMG" "$BUILT" || die "the copy of $IMG failed or reads back wrong (sh copy-sfos-real.sh --undo puts the old one back)"
-echo "copied   $IMG"
+for f in $todo; do
+	b=$(built $f); c=$(cur $f)
+	# 1. keep the iPod's file (if any) before it is replaced, once; not one
+	#    this script copied itself (another wallpaper picked before), so
+	#    --undo goes back to what the iPod had before the first copy
+	if [ "$c" != missing ] && [ ! -f "$SAVE/$f" ] && ! grep -q "^hash $c $f\$" "$RECORD"; then
+		mkdir -p "$SAVE/Sailfish" && cp $CPX "$VOL/$f" "$SAVE/$f.part" && mv -f "$SAVE/$f.part" "$SAVE/$f" &&
+			[ "$(sha "$SAVE/$f")" = "$c" ] || die "saving the iPod's $f to $SAVE failed"
+		echo "kept     $f (the iPod's copy, in $SAVE)"
+	fi
+	# 2. copy under a temporary name, read back, then rename
+	echo "hash $b $f" >> "$RECORD"
+	copy_checked "$KIT/images/iPod/$f" "$VOL/$f" "$b" || die "the copy of $f failed or reads back wrong (sh copy-sfos-real.sh --undo puts the old one back)"
+	echo "copied   $f"
+done
 sync
-echo "SFOS_REAL_COPY_OK: eject the iPod in Finder."
+echo "SFOS_REAL_COPY_OK: eject the iPod (sh $(dirname "$0")/eject-ipod.sh, or Finder or the file manager)."

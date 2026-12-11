@@ -105,14 +105,19 @@ $(TOUT)/eacpipe: android/tile/eacpipe.c sound/nanosnd.h $(SYSROOT)/lib/libc.a
 	mkdir -p $(TOUT)
 	SYSROOT=$(SYSROOT) CROSS=$(CROSS) $(UCC) -O2 -Wall -Wextra -Isound -o $@ $<
 	$(CROSS)strip $@
+$(TOUT)/nanologd: android/tile/nanologd.c $(SYSROOT)/lib/libc.a
+	mkdir -p $(TOUT)
+	SYSROOT=$(SYSROOT) CROSS=$(CROSS) $(UCC) -O2 -Wall -Wextra -o $@ $<
+	$(CROSS)strip $@
 
-$(TOUT)/initramfs.list: $(OUT)/initramfs.list $(TOUT)/launcher $(TOUT)/android $(TOUT)/eacpipe \
+$(TOUT)/initramfs.list: $(OUT)/initramfs.list $(TOUT)/launcher $(TOUT)/android $(TOUT)/eacpipe $(TOUT)/nanologd \
   android/tile/init android/rootfs/init android/files/iPod_nano_buttons.kl
 	sed -e "s#^file /bin/launcher .*#file /bin/launcher $(TOUT)/launcher 755 0 0#" \
 	    -e "s#^file /init .*#file /init $(CURDIR)/android/tile/init 755 0 0#" $(OUT)/initramfs.list > $@.tmp
 	grep -q "^file /bin/launcher $(TOUT)/launcher " $@.tmp && grep -q "^file /init $(CURDIR)/android/tile/init " $@.tmp
 	printf '%s\n' "file /init.linux $(CURDIR)/initramfs/init 755 0 0" \
 	  "file /bin/android $(TOUT)/android 755 0 0" "file /bin/eacpipe $(TOUT)/eacpipe 755 0 0" \
+	  "file /bin/nanologd $(TOUT)/nanologd 755 0 0" \
 	  "file /bin/android-boot $(CURDIR)/android/rootfs/init 755 0 0" "dir /usr/share/android 755 0 0" \
 	  "file /usr/share/android/iPod_nano_buttons.kl $(CURDIR)/android/files/iPod_nano_buttons.kl 644 0 0" >> $@.tmp
 	mv $@.tmp $@

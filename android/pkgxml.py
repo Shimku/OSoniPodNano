@@ -10,8 +10,8 @@ it starts, it takes each app's certificate from the list, as on any second
 start, and only checks apps it does not know (the iPod's own, Android/apps).
 
 Only what the package manager needs is written: name, path, version, user
-id (or shared user), flags, timestamps and the signing certificate (4.4:
-also its public key set). Permissions are left out: they are granted again
+id (or shared user), flags, timestamps and the signing certificate (4.4
+and 5.0: also its public key set). Permissions are left out: they are granted again
 at start. The certificate is the signer's own, taken from the APK's
 META-INF/*.RSA (or .DSA/.EC) PKCS#7 block; nothing is verified here.
 
@@ -169,12 +169,21 @@ def flags_of(m, priv):
     return f
 
 
+def build_prop(sysdir, key):
+    for l in open(os.path.join(sysdir, "build.prop"), errors="replace"):
+        if l.startswith(key + "="):
+            return l.split("=", 1)[1].strip()
+    return None
+
+
 def packages_xml(sysdir, api, mtime, off=()):
     """(packages.xml, package-restrictions.xml or None) for the image's
-    system apps, in the format of API level api: 19 (4.4, with key sets),
-    17 (4.2), 9 to 16 (2.3, 4.0: only the system flag is kept, components
-    switched off are listed in the package) or 8 and below (2.2: one
-    timestamp). off: (package, component) pairs switched off at start."""
+    system apps, in the format of API level api: 21 (5.0: each app in a
+    folder of its own, key sets of version 1, the build's fingerprint and
+    the signature database's version), 19 (4.4, with key sets), 17 (4.2),
+    9 to 16 (2.3, 4.0: only the system flag is kept, components switched
+    off are listed in the package) or 8 and below (2.2: one timestamp).
+    off: (package, component) pairs switched off at start."""
     ms = mtime * 1000
     times = 'ft="%x" it="%x" ut="%x"' % (ms, ms, ms) if api >= 9 else 'ts="%d"' % ms
     apks = [("/system/framework/framework-res.apk", os.path.join(sysdir, "framework", "framework-res.apk"), api >= 19)]
@@ -183,6 +192,9 @@ def packages_xml(sysdir, api, mtime, off=()):
         for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
             if f.endswith(".apk") and not f.startswith("nano-"):
                 apks.append(("/system/%s/%s" % (sub, f), os.path.join(d, f), priv))
+            elif api >= 21 and os.path.isfile(os.path.join(d, f, f + ".apk")):
+                # 5.0: /system/app/NAME/NAME.apk, and the package's code path is the folder
+                apks.append(("/system/%s/%s" % (sub, f), os.path.join(d, f, f + ".apk"), priv))
     offby = {}
     for pk, cl in off:
         offby.setdefault(pk, []).append(cl)
@@ -192,7 +204,14 @@ def packages_xml(sysdir, api, mtime, off=()):
         if m.get("package") and c:
             pkgs.append((path, priv, m, c))
     out = ["<?xml version='1.0' encoding='utf-8' standalone='yes' ?>", "<packages>"]
-    if api >= 8:
+    if api >= 21:
+        # 5.0 clears every app's code cache when the fingerprint differs,
+        # and below signature database version 3 (SIGNATURE_MALFORMED_RECOVER)
+        # it collects every certificate again however unchanged the app
+        out.append('    <last-platform-version internal="%d" external="%d" fingerprint="%s" />'
+                   % (api, api, build_prop(sysdir, "ro.build.fingerprint") or ""))
+        out.append('    <database-version internal="3" external="3" />')
+    elif api >= 8:
         out.append('    <last-platform-version internal="%d" external="%d" />' % (api, api if api >= 17 else 0))
     out.append("    <permission-trees />")
     for path, priv, m, c in pkgs:
@@ -211,7 +230,10 @@ def packages_xml(sysdir, api, mtime, off=()):
         else:
             certs.append(c)
             cert = '<cert index="%d" key="%s" />' % (len(certs) - 1, c.hex())
-        if api >= 17:
+        if api >= 21:
+            lib = "" if path.startswith("/system/framework/") else ' nativeLibraryPath="%s/lib"' % path
+            flags = flags_of(m, priv)
+        elif api >= 17:
             lib = "" if path.startswith("/system/framework/") else ' nativeLibraryPath="/data/app-lib/%s"' % os.path.basename(path)[:-4]
             flags = flags_of(m, priv and api >= 19)
         elif api >= 9:
@@ -227,6 +249,8 @@ def packages_xml(sysdir, api, mtime, off=()):
             k = public_key(c)
             if k not in pk_ids:
                 keys.append(k); pk_ids[k] = len(keys)
+            if api >= 21:       # 5.0 reuses a certificate only with a proper signing key set
+                out.append('        <proper-signing-keyset identifier="%d" />' % pk_ids[k])
             out.append('        <signing-keyset identifier="%d" />' % pk_ids[k])
         if api < 17 and m["package"] in offby:
             out += ["        <disabled-components>"] + ['            <item name="%s" />' % c2 for c2 in offby[m["package"]]] + ["        </disabled-components>"]
@@ -235,7 +259,7 @@ def packages_xml(sysdir, api, mtime, off=()):
         out += ['    <shared-user name="%s" userId="%d">' % (su, uid), '        <sigs count="1">',
                 '            <cert index="%d" />' % certs.index(c), "        </sigs>", "    </shared-user>"]
     if api >= 19:
-        out += ["    <keyset-settings>", "        <keys>"]
+        out += ['    <keyset-settings version="1">' if api >= 21 else "    <keyset-settings>", "        <keys>"]
         for i, k in enumerate(keys, 1):
             out.append('            <public-key identifier="%d" value="%s" />' % (i, base64.encodebytes(k).decode()))
         out += ["        </keys>", "        <keysets>"]

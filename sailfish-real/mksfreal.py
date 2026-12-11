@@ -68,9 +68,9 @@ DROP_DIRS = ("usr/src/", "usr/lib/debug/", "usr/include/", "usr/share/doc/", "us
              "usr/share/locale/", "usr/share/sounds/", "usr/share/gtk-doc/", "usr/share/ringtones/", "var/cache/", "var/lib/rpm/")
 KEEP_SERVICES = ("dconf", "settings", "NonGraphic")
 
-# Byte patches to open (MIT, LGPL) files, each checked: the file's SHA-256
-# before, then for each patch the old bytes found exactly once and the new
-# bytes the same length. egl_gallium.so (mesa-llvmpipe 9.2.5, MIT) carries
+# Byte patches, each checked: the file's SHA-256 before, then for each
+# patch the old bytes found exactly once and the new bytes the same length.
+# egl_gallium.so (mesa-llvmpipe 9.2.5, MIT) carries
 # LLVM 3.3 (University of Illinois/NCSA), built with assertions on:
 # - its ARM triple parser gives a plain armv7 target
 #   "+v7,+neon,+db,+t2dsp,+t2xtpk": llvmpipe's generated code then uses NEON
@@ -85,7 +85,23 @@ KEEP_SERVICES = ("dconf", "settings", "NonGraphic")
 #   being processed"). The patch turns its one branch, "beq" to the
 #   __assert_fail block after "cmn r3, #1" (NodeId == NewNode) at
 #   +0x6dbd14, into a NOP: RemapValue then does what LLVM 3.4's does.
+#
+# The Jolla home's app grid (lipstick-jolla-home-qt5, Jolla's own QML,
+# changed here on the Mac that builds the image, never shipped): its first
+# row is the row of apps on the home screen, shown without names, so those
+# icons are centred in their cells and the others move up by half a name.
+# Which items are that first row it checks two ways: the names'
+# "index < columns" and the icons' "index <= 3", the Jolla phone's four
+# columns. The nano's grid has three, so the first app of the second row
+# (People) sat half a name lower than the two beside it (iPod, kit-16,
+# 7 Dec; NanoEmu shows the same). The patch makes the icons' check the
+# names' one.
 PATCHES = {
+    "usr/share/lipstick-jolla-home-qt5/launcher/LauncherGrid.qml": (
+        "1553f2b1e5ac90528da582442a094905997081e67da4e99b2f672b18f7862720", [
+            ("app grid: the first row is \"index < columns\" for the icons too",
+             b"rootFolder && index <= 3  ? 0 : ", b"rootFolder&&index<columns ? 0 : "),
+        ]),
     "usr/lib/egl/egl_gallium.so": (
         "4d4f76325dd1ed5beaf0da360baa935d125718c6fc29420d92d368b844b40ed7", [
             ("LLVM's armv7 features without NEON, 16 D registers",

@@ -7,11 +7,12 @@ to RAM only. The kernel adds binder protocol 7, ashmem/logger/alarm shims,
 the ARMv5 TLS word, an RGB565 RAM framebuffer, zram and (for 7.0)
 SELinux.
 
-1.6, 2.2, 2.3, 4.0 and 4.2 now run on the iPod (times in the main
-README). The notes below are from first getting each release to start in
-NanoEmu in November 2026 (`tests/android_emu.py`,
-`-cpu cortex-a7,neon=off,vfp-d32=off`, 64 MB), including why 5.0 and 7.0
-don't: times are NanoEmu's, not the iPod's.
+1.6, 2.2, 2.3, 4.0, 4.2 and 4.4 now run on the iPod (times in the main
+README), and 5.0 reaches its home screen there too, slowly. The notes below
+are from first getting each release to start in NanoEmu in November 2026
+(`tests/android_emu.py`, `-cpu cortex-a7,neon=off,vfp-d32=off`, 64 MB),
+including why 5.0 and 7.0 didn't then: times are NanoEmu's, not the iPod's.
+What changed since is under "Since the first runs" below the table.
 
 Levels: "off" = Bluetooth off (57.5 MB for Linux), "bt" = Bluetooth on
 (53.5 MB). Home = ActivityManager logged the launcher as displayed.
@@ -26,6 +27,52 @@ Levels: "off" = Bluetooth off (57.5 MB for Linux), "bt" = Bluetooth on
 | 5.0.2 | ART | measured: no home. system_server reaches "System now ready", then ANR in system, 83 % CPU in the kernel, SystemUI stuck in D state, 40 MB swap full | none in ~4 min | MemFree 5.5 MB, swap 0 free | memory: boot.oat 50.8 MB + boot.art 11.8 MB mapped, apps dex2oat'd into RAM. Fixed on the way: boot image relocation into RAM (OOM panic), SurfaceFlinger EGL config (RGB565), zygote never started (no mount_all) |
 | 7.0 | ART | measured: init starts every service, zygote dies with SIGILL every ~24 s (15 restarts in 6 min) | none | MemAvailable 21-27 MB, swap 19-25 of 40 MB free | SELinux mandatory: kernel SELinux, permissive; files labelled in the squashfs and /system bound read-only from it (on the overlay they read as unlabelled and init started no /system service); /init.unknown.rc imports /system/etc/init. Stopped at: "undefined instruction" in ART's precompiled boot image, a VLDR into d31 (code eddd fb22): the iPod and NanoEmu have 16 double registers (vfpv3d16). ART's dex2oat has no option for that and the SDK has no host dex2oat, so going further needs an AOSP 7.0 build with a changed ART (not done) |
 | 6.0, 8.1 Go, 9, 10+ | ART | estimated, not run | | | 8.1 Go and later need 64-bit binder (not checked here), 512 MB+ in the CDD; 5.0 already does not fit |
+
+Since the first runs (NanoEmu unless it says the iPod):
+
+- 5.0 reaches its home screen (December): more swap (zstd, 80 MB), the
+  boot image used where it is instead of relocated into RAM, and since
+  10 Dec a ready-made package list in 5.0's format, Settings' CryptKeeper
+  and SdkSetup no longer run as home screens first, and /system bound
+  read-only (the RAM layer over it 1.5 MB instead of 13.0): at about the
+  iPod's speed (-icount shift=2) boot complete 167 s -> 134 s, the
+  launcher's first frame 276 s -> 212 s, 17.1 MB available at home instead
+  of 10.7. Browser and OpenSudoku still stop (no WebView in the image).
+- 5.0 at the iPod's pace (10 Dec). On the iPod that image took about 25
+  minutes to its home screen and showed "Android is upgrading" three
+  times (android-images-14: about 13 minutes). NanoEmu at the iPod's pace
+  (`--ipod-speed`, emu/README.md; about 20% slower than the iPod) shows
+  why: with the ready-made package list Android no longer counts a start
+  as its first, so it shows its boot box, whose spinner kept SurfaceFlinger
+  busy for the rest of the start; it tried to compile each app in
+  Android/apps (dex2oat cannot here, so each try crashed, with a tombstone);
+  and the system server's watchdog then killed it after 60 s in
+  systemReady, so everything started again. Two more things at this pace:
+  apps were killed while starting ("start timeout", 10 s: the launcher,
+  SystemUI, Settings, Calculator, Browser, Clock), and the touch-sound
+  loader's timeout raced its own thread (a JNI abort in the system server,
+  three restarts in one images-14 run). Now, in services.odex: no boot box,
+  no boot or launch dexopt, no watchdog, a 2-minute start timeout; and no
+  touch and key sounds. Launcher's first frame at the iPod's pace:
+  images-14 974 s (one run without a restart; another restarted three
+  times and had no home after 1200 s), images-15 1730 s (one watchdog
+  restart), now 651 to 690 s in four runs (no restart, no process killed). Apps then open in
+  about a minute (Calculator 63 s, Settings 93 s at this pace).
+- 5.0's own wallpaper (10 Dec): the Nexus phones' 5.0 picture from AOSP
+  (device/moto/shamu, Apache-2.0), made 442 x 432 in the repo
+  (files/wallpaper-5.0.jpg; the size 5.0's wallpaper service asks for
+  here) and put where a picked wallpaper goes, so it shows from the first
+  start; no 960 x 800 picture to decode and scale.
+- Apps you leave (9 Dec): 4.x's background process limit 0 (4.4 closes an
+  app when it is left, 4.0 and 4.2 keep the one just left), 1.6 to 2.3's
+  2 (home and the app just left), set by stage 1 after boot. 2.3, four apps
+  in turn: 17 MB of swap free instead of 4; 4.4: eight opens in 31 s of
+  Android's time instead of 41.
+- 1.6 gets 40 MB of compressed swap like 2.x (24 ran out after about a
+  dozen app openings), and 1.6 to 2.3 run without window animations as
+  4.x does.
+- Games draw on the GPU (n7gl's app mode, Android/gpu): Angry Birds' 2009
+  port on 2.3 at 11 to 16 frames a second, on 4.4 its title screen.
 
 Checks that hold for every release run:
 

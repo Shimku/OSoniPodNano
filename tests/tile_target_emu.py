@@ -7,7 +7,9 @@ PID 1 (android/tile/init) must start exactly that, with no Linux home.
       [--level off|bt] [--minutes N] [--add FILE=PATH ...]
 
 TARGET: "android Android/android-1.6.sqfs", "android", "sailfish", "chat",
-"linux" or "none" (slot left empty). With the lean linux.bin (make
+"linux", "webos" (the webOS kit's files given with --add ...=webOS/...: its
+script starts and LunaSysMgr draws, with no shell) or "none" (slot left
+empty). With the lean linux.bin (make
 os-tiles) "linux", "none" and a missing image end on os/no-home's "nothing
 to start" screen; a missing image must never start another one.
 The flash file must be unchanged afterwards. CPU: cortex-a7 with
@@ -132,6 +134,9 @@ MARKS = {
     "android_home": "Displayed com.android.launcher",
     "android_home2": "Displayed activity com.android.launcher",
     "sfos": "lipstick",
+    "webos": "nano7-boot: webos: starting",
+    "webos_sh": "webos: start",
+    "lunasysmgr": "webos: started lunasysmgr",
     "panic": "Kernel panic",
 }
 
@@ -151,6 +156,8 @@ try:
             if time.time() - t0 >= seen["stage1"] + 40:
                 break
         if "chat" in seen and time.time() - t0 >= seen["chat"] + 15:
+            break
+        if "lunasysmgr" in seen and time.time() - t0 >= seen["lunasysmgr"] + 120:
             break
         if ("no_home" in seen or "linux_home" in seen or "launcher" in seen) and \
                 time.time() - t0 >= min(v for k, v in seen.items() if k in ("no_home", "linux_home", "launcher")) + 8:
@@ -195,6 +202,19 @@ if WHAT in ("android", "sailfish") and img_ok:
 elif WHAT in ("android", "sailfish"):
     step("missing_said", "missing" in seen, "PID 1 said the image is missing")
     step("no_other_image", "stage1" not in seen, "stage 1 did not start (stage1 at %s)" % seen.get("stage1"))
+    step("nothing_to_start", "no_home" in seen or "linux_home" in seen, "no-home at %s" % seen.get("no_home"))
+elif WHAT == "webos" and "webOS/webos.sh" in on_vol:
+    step("webos_started", "webos" in seen and "webos_sh" in seen, "PID 1 at %s s, webos.sh at %s s" % (seen.get("webos"), seen.get("webos_sh")))
+    step("lunasysmgr", "lunasysmgr" in seen and "webos: STOPPED" not in txt, "at %s s" % seen.get("lunasysmgr"))
+    step("no_home_webos", "no_home" not in seen and "linux_home" not in seen and "stage1" not in seen, "")
+    try:
+        from PIL import Image, ImageStat
+        lit = ImageStat.Stat(Image.open(os.path.join(SHOTS, "end.png")).convert("L")).mean[0]
+    except Exception:
+        lit = 0
+    step("webos_drawn", lit > 20, "screen mean %.1f at the end (shots/end.png)" % lit)
+elif WHAT == "webos":
+    step("missing_said", "missing" in seen, "PID 1 said webOS is missing")
     step("nothing_to_start", "no_home" in seen or "linux_home" in seen, "no-home at %s" % seen.get("no_home"))
 elif WHAT == "chat":
     step("chat_started", "chat" in seen, "at %s s" % seen.get("chat"))

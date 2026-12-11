@@ -26,6 +26,10 @@ Needs: python3 (3.9+), curl, debugfs (2.3 and up), mksquashfs 4.6 with lz4.
 """
 import gzip, hashlib, io, os, re, shutil, stat, struct, subprocess, sys, zipfile
 
+# its helpers (pkgxml.py, oatpatch.py) sit next to it; under python3 -I the
+# script's own folder is not on the import path, so it is put there
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 B = "https://dl.google.com/android/repository/"
 S = B + "sys-img/android/"
 # REL: (url, sha1, name inside the zip, system format, label)
@@ -107,12 +111,20 @@ EXTRA_APKS = {
                       "35d900fabe6bbc05899c3fcc0fb5926a5a901d807889d0d111b34a1e87d7acde", "1.6"),    # Apache-2.0
     "Blockinger": ("https://f-droid.org/archive/org.blockinger.game_14.apk",
                    "0c51e2255401eeb16ada6ea4eaa8aec1c2b715a789b12a004355a3812fe1c111", "2.2"),       # GPL-3.0+
+    # a keyboard without a dictionary (its main.dict is empty) for 4.2 and
+    # 4.4, which have none of their own (Android's LatinIME and its
+    # dictionaries cost them too much memory); as an Android/apps app it is
+    # a system app, which Android takes as the keyboard when there is no
+    # other; 2.2 and 4.0 keep LatinIME as theirs (two keyboards there)
+    "HackersKeyboard": (("https://f-droid.org/repo/org.pocketworkstation.pckeyboard_1039003.apk",
+                         "https://f-droid.org/archive/org.pocketworkstation.pckeyboard_1039003.apk"),
+                        "36af50bbb34a83ce2badf6d0cfd44281b3480849f09746182074f2daa8e357ad", "2.2"),  # Apache-2.0
 }
 # Blockinger instead of Replica Island since kit-15: nothing an app saves
 # lasts on the iPod, and Replica Island's long intro and level progress
 # start over at every start (his call, 6 Dec); Blockinger stays upright
 # and needs 2.2 or later (1.6 leaves it out, NanoEmu, 6 Dec)
-DEFAULT_APPS = {"FrozenBubble", "OpenSudoku", "Blockinger"}
+DEFAULT_APPS = {"FrozenBubble", "OpenSudoku", "Blockinger", "HackersKeyboard"}
 
 # The home screen of each release (see nano-launcher.sql in main): the
 # launcher's database version (read from a database the launcher made itself,
@@ -167,14 +179,28 @@ HOME_SCREEN = {
     # 4.4 still has Launcher2 (database version 12, NanoEmu, 6 Dec)
     "4.4": (12, _dock([(0, ("calc", "Calculator")), (1, ("clock", "Clock")), (3, ("settings", "Settings")), (4, ("browser", "Browser"))])
             + _home(2, [(3, [(1, ("music", "Music")), (2, ("dev", "Dev Tools"))])])),
+    # 5.0's Launcher2 has 4.4's table plus profileId, which its own upgrade
+    # adds to a version 12 database ("ALTER TABLE favorites ADD COLUMN
+    # profileId", in its code); without this list its home screen showed
+    # the Browser alone (NanoEmu, 9 Dec: Google's layout names apps the
+    # image leaves out). Music and Dev Tools are not in the 5.0 image.
+    "5.0": (12, _dock([(0, ("calc", "Calculator")), (1, ("clock", "Clock")), (3, ("settings", "Settings")), (4, ("browser", "Browser"))])),
 }
 
 
 def fetch256(url, sha256, dl):
+    """url: one address, or several tried in turn (F-Droid moves an app's
+    older builds from repo/ to archive/ when newer ones come)"""
+    urls = [url] if isinstance(url, str) else list(url)
     os.makedirs(dl, exist_ok=True)
-    path = os.path.join(dl, os.path.basename(url))
+    path = os.path.join(dl, os.path.basename(urls[0]))
     if not os.path.exists(path) or hashlib.sha256(open(path, "rb").read()).hexdigest() != sha256:
-        subprocess.run(["curl", "-fL", "--retry", "3", "-o", path + ".part", url], check=True)
+        for k, u in enumerate(urls):
+            r = subprocess.run(["curl", "-fL", "--retry", "3", "-o", path + ".part", u])
+            if r.returncode == 0:
+                break
+            if k == len(urls) - 1:
+                sys.exit("%s: could not download it (curl %d)" % (u, r.returncode))
         os.rename(path + ".part", path)
     h = hashlib.sha256(open(path, "rb").read()).hexdigest()
     if h != sha256:
@@ -495,6 +521,8 @@ ART_PROPS = {
     "dalvik.vm.dex2oat-filter": "interpret-only",
     "dalvik.vm.image-dex2oat-filter": "interpret-only",
 }
+# 5.0's compressed swap: MB and algorithm (NANO_ZRAM5="MB ALG" to try others)
+ZRAM5 = tuple(os.environ.get("NANO_ZRAM5", "80 zstd").split())
 
 
 # Speed and memory (measured in NanoEmu at the iPod's speed, 7 Dec; real
@@ -513,6 +541,13 @@ ART_PROPS = {
 #            needs again costs less flash (4.4 in use: 31% fewer flash pages)
 #   b8k      8 KB squashfs blocks instead of 16 (less decompressed per fault)
 #   bg2      at most two cached background apps (4.x)
+#   dc5      5.0: the boot image linked into /data/dalvik-cache, so dex2oat
+#            can compile the apps in Android/apps (off: see below)
+#   bg0      apps close as they are left (4.x, Developer options' "No background
+#            processes"; 4.4, 9 Dec: 22-27 MB swap free instead of 10-27,
+#            eight app opens in 31 s instead of 41). Stage 1 (os-tiles-18 on)
+#            turns bg2's 2 into 0 in the image's script at every start, so
+#            the images keep bg2 and stay the same files as android-images-14
 #   (4.4 in use with ra4+bg2+b8k: 44% fewer flash pages, apps open in about
 #   half the time: Settings 6.7 s instead of 10.8, Clock 11.4 instead of 22.6)
 # NANO_PERF=name,name... (or "none") replaces the list, for tests.
@@ -520,7 +555,11 @@ DEFAULT_PERF = {"1.6": {"pkgxml", "vm", "ra4", "b8k"}, "2.2": {"pkgxml", "vm", "
                 "2.3": {"pkgxml", "vm", "ra4", "b8k"},
                 "4.0": {"pkgxml", "vm", "ra4", "b8k", "heap", "anim0", "bg2"},
                 "4.2": {"pkgxml", "vm", "ra4", "b8k", "heap", "anim0", "bg2"},
-                "4.4": {"pkgxml", "vm", "ra4", "b8k", "heap", "anim0", "bg2", "svc", "lean44", "trimpre"}}
+                "4.4": {"pkgxml", "vm", "ra4", "b8k", "heap", "anim0", "bg2", "svc", "lean44", "trimpre"},
+                # 5.0 (research): 4.4's settings that need no framework patch
+                # (ART's prebuilt boot image must stay valid; trimpre is a
+                # 4.4-only format) and the package list in 5.0's own format
+                "5.0": {"pkgxml", "vm", "ra4", "b8k", "heap", "anim0", "bg2", "svc", "lean44"}}
 PERF = set()
 
 
@@ -537,12 +576,24 @@ def set_props(path, notes, rel=""):
         # Dalvik keeps less free heap in each process (low-RAM advice, 4.1+)
         props.update({"dalvik.vm.heaptargetutilization": "0.75", "dalvik.vm.heapminfree": "512k",
                       "dalvik.vm.heapmaxfree": "2m"})
-    if "svc" in PERF and "4.4" <= rel < "5":
-        # 4.4's SystemServer switches: no location or telephony services
+    if "svc" in PERF and rel >= "4.4":
+        # 4.4's (and 5.0's) SystemServer switches: no location or telephony services
         # (config.disable_network too broke SystemUI, Settings and Browser:
         # "missing IConnectivityManager", NanoEmu, 7 Dec)
         props.update({"config.disable_location": "true", "config.disable_telephony": "true"})
-    if rel >= "4" and ("--lean" in sys.argv or rel in ("4.0", "4.2", "4.4")):
+    if rel >= "5":
+        # 5.0+: apps must draw in software, as 1.6-4.4 do: the nano's GL is
+        # libagl (GLES 1.x) and 5.0's hwui needs GLES 2.0, so the launcher's
+        # RenderThread died with "Failed to choose config" (NanoEmu 7 Dec).
+        # 4.x gets that from a framework patch (GLES20Canvas.isAvailable),
+        # which 5.0's boot.oat cannot have. AOSP's own switch: GLES20Canvas
+        # reports hardware drawing unavailable, and EGL loads the software
+        # renderer libGLES_android.so, when ro.kernel.qemu=1 and
+        # ro.kernel.qemu.gles=0 (the SDK emulator without a GPU). Its other
+        # effects here: no Bluetooth service, and init's "start adbd" (adbd
+        # is not in the image).
+        props.update({"ro.kernel.qemu": "1", "ro.kernel.qemu.gles": "0"})
+    if rel >= "4" and ("--lean" in sys.argv or rel in ("4.0", "4.2", "4.4", "5.0")):
         # Launcher2 shows no first-run hints ("clings") in a test harness:
         # in run 00:15 they covered the home screen and slowed it down
         props["ro.test_harness"] = "1"
@@ -588,7 +639,7 @@ def main():
     # open, swap not full at home); 2.2 since run 01:43 (the full image ran
     # out of swap after Calculator, 01:37; lean: all four apps, 34 of 57 MB
     # swap free at home); --lean is kept for trying it elsewhere
-    lean = "--lean" in sys.argv or rel in ("2.2", "4.0", "4.2", "4.4")	# 4.2 since 4 Dec, as 4.0; 4.4 as 4.2
+    lean = "--lean" in sys.argv or rel in ("2.2", "4.0", "4.2", "4.4", "5.0")	# 4.2 since 4 Dec, as 4.0; 4.4 as 4.2
     url, sha1, inner, fmt, label = RELS[rel]
     z = fetch(url, sha1, os.path.join(dl, "android-sdk"))
     work = os.path.join(out, "work-" + rel)
@@ -621,6 +672,27 @@ def main():
     for k, v in sysmeta.items():
         meta[("system/" + k) if k else "system"] = v
     meta = {k: v for k, v in meta.items() if not k.startswith("system/lost+found")}
+    # 5.0 and up ship ringtone and notification sounds whose names differ
+    # only in case (ANDROMEDA.ogg, Andromeda.ogg), which a Mac volume keeps
+    # as one file. Every sound of such a pair is left out (both names, so
+    # the image is the same on every Mac); the nano has no phone. Anything
+    # else that differs only in case still stops the build (check_case).
+    # 1.6 to 4.4 have no such names and keep all theirs, as tested.
+    if rel >= "5":
+        snd = "system/media/audio/"
+        groups = {}
+        for k in meta:
+            if k.startswith(snd):
+                groups.setdefault(k.lower(), set()).add(k)
+        gone = sorted(n for g in groups.values() if len(g) > 1 for n in g)
+        for n in gone:
+            p = os.path.join(root, n)
+            if os.path.lexists(p):
+                os.unlink(p)
+            meta.pop(n, None)
+        if gone:
+            notes.append("left out %d sounds whose names differ only in case: %s" % (
+                len(gone), " ".join(os.path.basename(n) for n in gone)))
     check_case(meta, root)
     for d, ds, fs in os.walk(root):     # readable for mksquashfs; the real modes are in meta
         for x in ds + fs:
@@ -644,8 +716,10 @@ def main():
         # 4.4 and up: the EGL loader always skips a file named libGLES_android.so
         # unless it detects the emulator without GPU (Loader.cpp); the same
         # library under another libGLES_*.so name is loaded as the driver
+        # (5.0 and up: the emulator-without-GPU mode below asks for this
+        # exact name, so the library keeps it)
         sw = os.path.join(egl, "libGLES_android.so")
-        if rel >= "4.4" and os.path.exists(sw):
+        if "4.4" <= rel < "5" and os.path.exists(sw):
             os.rename(sw, os.path.join(egl, "libGLES_swagl.so"))
             notes.append("renamed /system/lib/egl/libGLES_android.so -> libGLES_swagl.so")
     here = os.path.dirname(os.path.abspath(__file__))
@@ -725,8 +799,9 @@ def main():
         dexpatch("android.policy", ["Lcom/android/internal/policy/impl/KeyguardUpdateMonitor;",
                                     "Lcom/android/internal/policy/impl/keyguard/KeyguardUpdateMonitor;"],
                  "isDeviceProvisioned", 1)
-    else:
+    elif rel < "5":
         # 4.4 moved the lock screen and its monitor into an app of their own
+        # (5.0: into SystemUI; see the 5.0 notes below)
         dexpatch("priv-app/Keyguard", ["Lcom/android/keyguard/KeyguardUpdateMonitor;"], "isDeviceProvisioned", 1)
     # No lock screen: with the device "set up" from the start, Android would
     # show its lock screen at boot (2.3 in NanoEmu, 5 Dec: the launcher never
@@ -740,7 +815,7 @@ def main():
         # (4.4 split the framework in two: framework2 has LockPatternUtils)
         dexpatch("framework2" if rel >= "4.4" else "framework", ["Lcom/android/internal/widget/LockPatternUtils;"],
                  "isLockScreenDisabled", 1)
-    else:
+    elif rel < "4":
         dexpatch("android.policy", ["Lcom/android/internal/policy/impl/KeyguardViewMediator;"], "doKeyguard", "void")
     # No "not responding" handling and no slow-start stack dumps: a slow app
     # is left to finish. On the iPod (kit-12 test, 5 Dec) 4.0 spent 331 of
@@ -755,11 +830,66 @@ def main():
     # open. 2.3 had one ANR at its start (9 s, 6 dumps). So appNotResponding()
     # (1.6: appNotRespondingLocked()) and logAppTooSlow() do nothing. Home
     # still goes home, holding Home still restarts the iPod, and
-    # system_server's own watchdog stays. (The tile's releases only, 1.6 to
-    # 4.4; the research images from 5.0 on are left as they are.)
+    # system_server's own watchdog stays. 5.0: the same, in services.odex's
+    # compiled code (android/oatpatch.py; the jar is stripped, and services
+    # is not part of ART's boot image, so the boot image stays valid). In
+    # NanoEmu (7 Dec) 5.0's SystemUI took longer than the 20 s a service
+    # gets to start, was killed as a background ANR, started again and was
+    # killed again, four times in five minutes. 5.0's logAppTooSlow already
+    # returns at once (Google's own "if (true || IS_USER_BUILD) return").
     if rel < "5":
         dexpatch("services", ["Lcom/android/server/am/ActivityManagerService;"],
                  "appNotRespondingLocked" if rel < "2" else "appNotResponding", "void")
+    elif rel < "6":
+        import oatpatch
+        so = os.path.join(sysdir, "framework", "arm", "services.odex")
+        notes.append("services.odex: " + oatpatch.patch(so, "Lcom/android/server/am/ActivityManagerService;",
+                                                        "appNotResponding"))
+        # 5.0 on the iPod (kit-22, 10 Dec): with the ready-made package list
+        # Android no longer counts a start as its first, and then shows its
+        # "Android is upgrading..." box from the first boot step that asks
+        # for one (fstrim, then "Optimizing app N of M" for each app in
+        # Android/apps, then "Starting apps") until boot is complete. Its
+        # spinner kept SurfaceFlinger at 25% of the CPU on the iPod and the
+        # system server drawing it the whole time; the iPod took 25 minutes
+        # to its home screen instead of 13. The box goes (the first start
+        # never showed one either), and so do the two kinds of dexopt that
+        # cannot work here with /data in RAM and dc5 off: at every start for
+        # each app in Android/apps, and twice at each opening of one (in
+        # NanoEmu 7 attempts in one run, each dex2oat failing on the boot
+        # image, crashing with SIGABRT, debuggerd writing a tombstone and the
+        # system server copying it to its dropbox). The apps run from their
+        # dex as they did after each failed attempt.
+        if "pkgxml" in PERF:
+            notes.append("services.odex: " + oatpatch.patch(so, "Lcom/android/server/am/ActivityManagerService;",
+                                                            "showBootMessage"))
+        if "dc5" not in PERF:
+            notes.append("services.odex: " + oatpatch.patch(so, "Lcom/android/server/pm/PackageManagerService;",
+                                                            "performBootDexOpt@V"))
+            notes.append("services.odex: " + oatpatch.patch(so, "Lcom/android/server/am/ActivityManagerService;",
+                                                            "ensurePackageDexOpt"))
+        # The system server's watchdog: once started (during the start, before
+        # the home screen) it kills the system server when one of its threads
+        # has not answered for 60 s, and Android then starts again from its
+        # zygote. On the iPod's CPU and flash a healthy start has such
+        # minutes: NanoEmu at the iPod's pace (tests/android_tile_emu.py
+        # --ipod-speed, 10 Dec) killed android-images-15's system server in
+        # ActivityManagerService.systemReady at 690 s and began again, so the
+        # "Android is upgrading" box came back (the iPod showed it three
+        # times and took 25 minutes); the other runs had 30 s warnings, each
+        # costing about 10 s of stack dumps. Its thread now ends at once: no
+        # checks, no dumps, no kills. Holding Home 2 s still restarts the
+        # iPod if Android ever stops answering.
+        notes.append("services.odex: " + oatpatch.patch(so, "Lcom/android/server/Watchdog;", "run"))
+        # An app's process gets 10 s from its start to report in, then the
+        # activity manager kills it ("start timeout"). At the iPod's pace
+        # that killed the launcher while 5.0 was starting, SystemUI twice,
+        # and Settings and Clock as they were opened (NanoEmu --ipod-speed,
+        # 10 Dec). The 10 s (a long in startProcessLocked's literal pool) is
+        # now 2 minutes: a slow start finishes, and a process that died
+        # before reporting in is still cleared away.
+        notes.append("services.odex: " + oatpatch.patch_long(
+            so, "Lcom/android/server/am/ActivityManagerService;", "startProcessLocked@VLLLLLL", 10000, 120000))
     if "4" <= rel < "5":
         dexpatch("services", ["Lcom/android/server/am/ActivityManagerService;"], "logAppTooSlow", "void")
     # No motion sensor: Android's orientation listener then has no answer,
@@ -840,7 +970,7 @@ def main():
     if "anim0" in PERF or "anim5" in PERF:
         import dexconst
         code = None
-        for f in ("framework.odex", "framework.jar"):
+        for f in ("framework.odex", "framework.jar", "arm/boot.oat"):   # 5.0+: the code is only in ART's boot.oat
             fp = os.path.join(sysdir, "framework", f)
             try:
                 c = dexconst.constants(fp, "Landroid/view/IWindowManager$Stub;") if os.path.exists(fp) else None
@@ -855,11 +985,11 @@ def main():
         which = (0, 1, 2) if rel >= "4.1" else (0, 1)
         # started when Android reports its boot complete (no polling while it starts)
         extra = ""
-        if "bg2" in PERF and rel >= "4":
+        if ("bg2" in PERF or "bg0" in PERF) and rel >= "4":
             # at most two cached background apps (Developer options, "Background
             # process limit"; IActivityManager SET_PROCESS_LIMIT_TRANSACTION)
             c2 = None
-            for f in ("framework.odex", "framework.jar"):
+            for f in ("framework.odex", "framework.jar", "arm/boot.oat"):
                 fp = os.path.join(sysdir, "framework", f)
                 try:
                     c2 = (dexconst.constants(fp, "Landroid/app/IActivityManager;") or {}).get("SET_PROCESS_LIMIT_TRANSACTION") if os.path.exists(fp) else None
@@ -868,8 +998,9 @@ def main():
                 if c2:
                     break
             if c2:
-                extra = "/system/bin/service call activity %d i32 2 >/dev/null 2>&1\n" % c2
-                notes.append("at most 2 cached background apps (IActivityManager call %d)" % c2)
+                lim = 0 if "bg0" in PERF else 2
+                extra = "/system/bin/service call activity %d i32 %d >/dev/null 2>&1\n" % (c2, lim)
+                notes.append("at most %d cached background apps (IActivityManager call %d)" % (lim, c2))
         open(os.path.join(sysdir, "etc", "nano-anim.sh"), "w").write(
             "".join("/system/bin/service call window %d i32 %d i32 %d >/dev/null 2>&1\n" % (code, w, bits) for w in which)
             + extra + "log -p i -t nano7 \"animations: scale %s\"\n" % ("0" if bits == 0 else "0.5"))
@@ -899,24 +1030,31 @@ def main():
         with open(os.path.join(root, "init.rc"), "a") as f:
             f.write("\non boot\n" + "".join("    %s\n" % c for c in vm))
         notes.append("init.rc: " + "; ".join(vm))
-        version, items = HOME_SCREEN[rel]
-        sql = ["PRAGMA user_version=%d;" % version, "CREATE TABLE android_metadata (locale TEXT);",
-               "INSERT INTO android_metadata VALUES('en_US');", LAUNCHER_FAVORITES + ";"]
-        if rel == "1.6":
-            sql.append(LAUNCHER_GESTURES + ";")
-        for n, (comp, title, container, screen, x, y, sx, sy, kind) in enumerate(items, 1):
-            intent = ("#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;"
-                      "launchFlags=0x10200000;component=%s;end" % comp) if comp else None
-            sql.append("INSERT INTO favorites (_id,title,intent,container,screen,cellX,cellY,spanX,spanY,itemType,"
-                       "appWidgetId) VALUES (%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,-1);"
-                       % (n, "'%s'" % title if title else "NULL", "'%s'" % intent if intent else "NULL",
-                          container, screen, x, y, sx, sy, kind))
-        os.makedirs(os.path.join(sysdir, "etc"), exist_ok=True)
-        open(os.path.join(sysdir, "etc", "nano-launcher.sql"), "w").write("\n".join(sql) + "\n")
-        notes.append("added /system/etc/nano-launcher.sql (home screen: %s)" % ", ".join(i[1] for i in items if i[1]))
+        if rel in HOME_SCREEN:
+            version, items = HOME_SCREEN[rel]
+            sql = ["PRAGMA user_version=%d;" % version, "CREATE TABLE android_metadata (locale TEXT);",
+                   "INSERT INTO android_metadata VALUES('en_US');", LAUNCHER_FAVORITES + ";"]
+            if rel == "1.6":
+                sql.append(LAUNCHER_GESTURES + ";")
+            for n, (comp, title, container, screen, x, y, sx, sy, kind) in enumerate(items, 1):
+                intent = ("#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;"
+                          "launchFlags=0x10200000;component=%s;end" % comp) if comp else None
+                sql.append("INSERT INTO favorites (_id,title,intent,container,screen,cellX,cellY,spanX,spanY,itemType,"
+                           "appWidgetId) VALUES (%d,%s,%s,%d,%d,%d,%d,%d,%d,%d,-1);"
+                           % (n, "'%s'" % title if title else "NULL", "'%s'" % intent if intent else "NULL",
+                              container, screen, x, y, sx, sy, kind))
+            os.makedirs(os.path.join(sysdir, "etc"), exist_ok=True)
+            open(os.path.join(sysdir, "etc", "nano-launcher.sql"), "w").write("\n".join(sql) + "\n")
+            notes.append("added /system/etc/nano-launcher.sql (home screen: %s)" % ", ".join(i[1] for i in items if i[1]))
     for f, d in (("iPod_nano_buttons.kl", "usr/keylayout"), ("iPod_nano_touch_screen.idc", "usr/idc")):
         os.makedirs(os.path.join(sysdir, d), exist_ok=True)
         shutil.copy(os.path.join(here, "files", f), os.path.join(sysdir, d, f))
+        if f.endswith(".kl") and rel >= "5":
+            # 5.0 has no WAKE / WAKE_DROPPED key flags and rejects the whole
+            # file for them (stage 1 does the same to its own copy)
+            p = os.path.join(sysdir, d, f)
+            kl = re.sub(r"[ \t]+WAKE(_DROPPED)?", "", open(p).read())
+            open(p, "w").write(kl)
         notes.append("added /system/%s/%s" % (d, f))
     # Android's power code opens /sys/power/wake_lock, wake_unlock and state
     # (the Android kernel's wakelock interface). The nano's kernel has no
@@ -991,8 +1129,11 @@ def main():
                 # SdkSetup (switched off at start anyway), the certificate installer,
                 # the proxy (PAC) handler, the storage provider for the file picker,
                 # fused location (location is off) and hardware keyboard layouts
+                # (5.0 keeps SdkSetup: it marks the device set up, which 4.4
+                # gets from a framework patch that 5.0 cannot have)
                 drop = drop or ("lean44" in PERF and rel >= "4.4" and base in (
-                    "SdkSetup", "CertInstaller", "ProxyHandler", "ExternalStorageProvider", "FusedLocation", "InputDevices"))
+                    "SdkSetup", "CertInstaller", "ProxyHandler", "ExternalStorageProvider", "FusedLocation", "InputDevices")
+                    and not (rel >= "5" and base == "SdkSetup"))
                 drop = drop and base not in keep_names
                 if drop or (base not in KEEP_APPS and base not in keep_names
                             and not (rel in ("2.1", "2.2", "2.3") and base == "ContactsProvider" and not lean)):
@@ -1031,10 +1172,24 @@ def main():
                    ("com.android.music", "com.android.music.MediaButtonIntentReceiver"),
                    ("com.android.deskclock", "com.android.deskclock.AlarmInitReceiver"),
                    ("com.android.deskclock", "com.android.alarmclock.AnalogAppWidgetProvider"),
+                   ("com.android.sdksetup", "com.android.sdksetup.DefaultActivity")],
+           # 5.0 (NanoEmu, 9 Dec): without a list it started Settings for a
+           # one-off profile setup (PRE_BOOT_COMPLETED), then Settings'
+           # CryptKeeper and SdkSetup as home screens before the launcher (68,
+           # 77 and 86 s), and Clock twice for its widgets and alarm setup.
+           # SdkSetup's only job, marking the device set up, is stage 1's
+           # nano-setup.sh after boot (5.0 needs no framework patch for it).
+           "5.0": [("com.android.settings", "com.android.settings.CryptKeeper"),
+                   ("com.android.settings", "com.android.settings.ManagedProfileSetup"),
+                   ("com.android.settings", "com.android.settings.widget.SettingsAppWidgetProvider"),
+                   ("com.android.deskclock", "com.android.deskclock.AlarmInitReceiver"),
+                   ("com.android.deskclock", "com.android.alarmclock.AnalogAppWidgetProvider"),
+                   ("com.android.deskclock", "com.android.alarmclock.DigitalAppWidgetProvider"),
+                   ("com.android.browser", "com.android.browser.widget.BookmarkThumbnailWidgetProvider"),
                    ("com.android.sdksetup", "com.android.sdksetup.DefaultActivity")]}
     if "pkgxml" in PERF:
         import pkgxml
-        api = {"1.6": 4, "2.2": 8, "2.3": 10, "4.0": 15, "4.2": 17, "4.4": 19}.get(rel)
+        api = {"1.6": 4, "2.2": 8, "2.3": 10, "4.0": 15, "4.2": 17, "4.4": 19, "5.0": 21}.get(rel)
         xml, restr = pkgxml.packages_xml(sysdir, api, 1262304000, OFF.get(rel, [])) if api else (None, None)
         if xml and api >= 17:
             # 4.2 and up: /data is a tmpfs of its own (stage 1), init copies the lists in
@@ -1065,6 +1220,72 @@ def main():
                          % (xml.count("<package "), len(OFF.get(rel, [])), ", ".join(c.split(".")[-1] for _, c in OFF.get(rel, []))))
             if any(pk == "com.android.sdksetup" for pk, _ in OFF.get(rel, [])) and "4.4" <= rel < "5":
                 dexpatch("android.policy", ["Lcom/android/internal/policy/impl/PhoneWindowManager;"], "isDeviceProvisioned", 1)
+            if any(pk == "com.android.sdksetup" for pk, _ in OFF.get(rel, [])) and rel >= "5":
+                # 5.0 with its setup app off: the one value that app set,
+                # put after boot (a framework patch, as on 4.4, cannot be
+                # made to 5.0's prebuilt boot image). Without it Home did
+                # nothing (NanoEmu, 9 Dec); stage 1's nano-setup.sh sets the
+                # other value, user_setup_complete. A few tries: settings is
+                # an app_process, slow to start while Android swaps.
+                open(os.path.join(sysdir, "etc", "nano-provision.sh"), "w").write(
+                    "for t in 1 2 3 4 5 6; do\n"
+                    "    if [ \"$(settings get global device_provisioned 2>/dev/null)\" = 1 ]; then log -p i -t nano7 \"device set up (try $t)\"; exit 0; fi\n"
+                    "    settings put global device_provisioned 1 >/dev/null 2>&1\n"
+                    "    /nano/busybox sleep 10\n"
+                    "done\n"
+                    "log -p e -t nano7 \"device still not set up\"\n")
+                with open(os.path.join(root, "init.rc"), "a") as f:
+                    f.write("\nservice nanoprovision /system/bin/sh /system/etc/nano-provision.sh\n    oneshot\n    disabled\n\n"
+                            "on property:sys.boot_completed=1\n    start nanoprovision\n")
+                notes.append("init.rc: service nanoprovision (device_provisioned after boot; the setup app is off)")
+    if "5" <= rel < "6":
+        # 5.0's own wallpaper. AOSP 5.0 itself still ships Jelly Bean's
+        # picture (framework-res default_wallpaper.jpg, 960 x 800); the
+        # Nexus phones got this one in the same release, from AOSP's device
+        # trees (device/moto/shamu at android-5.0.1_r1,
+        # overlay/frameworks/base/core/res/res/drawable-nodpi/
+        # default_wallpaper.jpg, 2160 x 1920, Apache-2.0; hammerhead's and
+        # bullhead's are the same file). files/wallpaper-5.0.jpg is that
+        # picture cut to the middle and made once, in the repo, the exact
+        # size 5.0's wallpaper service asks for on the iPod ("dumpsys
+        # wallpaper": mWidth=442 mHeight=432, NanoEmu 10 Dec), so it is
+        # read as it is: no 960 x 800 picture decoded (3 MB) and scaled at
+        # every start. It goes where the wallpaper service keeps a picked
+        # one, with its size in wallpaper_info.xml (as 4.0's stage 1 does),
+        # so the first start shows it; Settings' wallpaper picker still
+        # changes it until the next start.
+        nd = os.path.join(sysdir, "etc", "nano-data")
+        os.makedirs(nd, exist_ok=True)
+        shutil.copy(os.path.join(here, "files", "wallpaper-5.0.jpg"), os.path.join(nd, "wallpaper"))
+        open(os.path.join(nd, "wallpaper_info.xml"), "w").write(
+            "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<wp width=\"442\" height=\"432\" name=\"\" />\n")
+        with open(os.path.join(root, "init.rc"), "a") as f:
+            f.write("\non post-fs-data\n"
+                    "    mkdir /data/system 0775 system system\n"
+                    "    mkdir /data/system/users 0775 system system\n"
+                    "    mkdir /data/system/users/0 0700 system system\n")
+            for n in ("wallpaper", "wallpaper_info.xml"):
+                f.write("    copy /system/etc/nano-data/%s /data/system/users/0/%s\n"
+                        "    chown system system /data/system/users/0/%s\n"
+                        "    chmod 0600 /data/system/users/0/%s\n" % (n, n, n, n))
+        notes.append("wallpaper: the Nexus phones' 5.0 picture (AOSP device/moto/shamu, Apache-2.0), 442 x 432, from the first start")
+        # 5.0's touch and key sounds: the system server loads six of them
+        # into a SoundPool once it is ready and gives up after 3 x 5 s. At
+        # the iPod's pace it gave up in every run (NanoEmu --ipod-speed, 10
+        # Dec: "onLoadSoundEffects(), Error 1 while loading samples") and
+        # released the pool while its thread was still loading; once that
+        # thread then used a freed reference ("JNI ERROR (app bug): accessed
+        # deleted global reference", SoundPoolThread, SIGABRT) and took the
+        # system server down, so Android started over. Without the six files
+        # nothing is loaded and nothing races (Android's own path for a
+        # missing file); the iPod has no speaker for them. The other sounds
+        # (camera_click.ogg, stage 1's click) stay.
+        for n in ("Effect_Tick", "KeypressStandard", "KeypressSpacebar", "KeypressDelete",
+                  "KeypressReturn", "KeypressInvalid"):
+            p = os.path.join(sysdir, "media", "audio", "ui", n + ".ogg")
+            if os.path.exists(p):
+                os.unlink(p)
+        notes.append("no touch and key sounds (the system server's SoundPool race on a slow start)")
     for d in ("data", "cache", "mnt", "sdcard", "acct", "config"):
         if not os.path.lexists(os.path.join(root, d)):
             os.makedirs(os.path.join(root, d))
@@ -1087,6 +1308,28 @@ def main():
             # triggers after mount_all; there is no mount_all here
             open(os.path.join(root, "init.genericdtbasedsystem.rc"), "a").write(
                 "\non boot\n    trigger nonencrypted\n")
+            # 5.0+: a /fstab.${ro.hardware} for vold. Without one vold has no
+            # table and its fstrim thread reads a null one: at every start
+            # MountService runs fstrim (/data is new each time, so there was
+            # never one), vold dies of SIGSEGV at address 0 and MountService
+            # never gets ready, so home never comes (NanoEmu 7 Dec, once the
+            # log showed it; the runs before got there only by timing).
+            # One read-only line: fstrim skips read-only file systems, and
+            # nothing else reads it (mount_all is dropped above).
+            open(os.path.join(root, "fstab.genericdtbasedsystem"), "w").write(
+                "# nano: for vold only (android/mkandroid.py); stage 1 mounts /system\n"
+                "/dev/block/loop0  /system  squashfs  ro  wait\n")
+            meta["fstab.genericdtbasedsystem"] = (0o640, 0, 0)
+            # 5.0+ (lean44): no iptables or ip6tables. netd runs them about
+            # 185 times at every start to set up firewall chains; the
+            # nano's kernel has no netfilter, so every one fails (exit 3)
+            # after loading. Without the programs each attempt fails at once.
+            if "lean44" in PERF:
+                for b in ("iptables", "ip6tables"):
+                    p = os.path.join(sysdir, "bin", b)
+                    if os.path.lexists(p):
+                        os.unlink(p)
+                notes.append("no iptables or ip6tables (the kernel has no netfilter; netd's 185 runs at start fail at once)")
         if rel >= "7":
             # 7.0 init reads /system/etc/init/*.rc (servicemanager, logd,
             # vold, surfaceflinger...) only after mount_all, which is dropped
@@ -1106,7 +1349,56 @@ def main():
     # fill 24 MB of swap before the launcher draws (4.0 run, 16:17); 2.3 and
     # 2.2 in the tile too (2.3 home 55 s with swap full; 2.2 at home: swap
     # 0 of 24 MB free, 3.4 MB available, run 20:05)
-    open(os.path.join(root, "android.zram"), "w").write(("24" if rel < "2.2" else "56" if lean else "40") + "\n")
+    open(os.path.join(root, "android.zram"), "w").write(("24" if rel < "2.2" else ZRAM5[0] if rel >= "5" else
+                                                         "56" if lean else "40") + "\n")
+    if rel >= "5":
+        # 5.0: 56 MB of lz4 swap was full at home, and the low memory killer
+        # then closed the launcher (NanoEmu and the iPod, 7 Dec). zstd packs
+        # more into the same RAM; stage 1 reads android.zalg (older ones use
+        # lz4). NanoEmu, 8 Dec, at home: lz4 56 MB 0 MB swap free and 5.4 MB
+        # available; zstd 80 MB 20.8 MB swap free, 10.2 MB available (61 MB
+        # held in 14.4 MB). Same test side by side: lz4 lost the launcher at
+        # 370 s, zstd lost nothing; Settings opened in 11 s instead of 22 s
+        open(os.path.join(root, "android.zalg"), "w").write(ZRAM5[1] + "\n")
+    if rel >= "5":
+        # /system read-only once the stage-1 init has made its changes in it
+        # (Android's init runs after them). ART takes a lock on the boot image
+        # by opening it for writing and goes on if that fails, as it does on
+        # a phone; on this RAM overlay the open succeeded and copied
+        # boot.art, 11.8 MB, into RAM at every start (NanoEmu, 10 Dec: 13.0 MB
+        # in the overlay's RAM layer with Android at home). Recursive: the
+        # stage-1 init's nanologd is bound over /system/bin/logd, and
+        # without it 5.0 never got to its system server (the image's own
+        # logd again; NanoEmu, 10 Dec).
+        with open(os.path.join(root, "init.rc"), "a") as f:
+            f.write("\non init\n"
+                    "    mount none /system /system bind rec\n"
+                    "    mount none /system /system remount bind ro\n")
+        notes.append("init.rc: /system read-only (bind, remount ro)")
+    if rel >= "5" and "dc5" in PERF:
+        # dex2oat for the apps in Android/apps: Android's own installd runs
+        # it without -Xnorelocate (its dalvik.vm.dex2oat-flags property goes
+        # in as one argument), so it wanted a relocated boot image in
+        # /data/dalvik-cache, could not make one there ("Unable to relocate
+        # image", then "Check failed: options->boot_class_path_"), and every
+        # added app was left uncompiled at every start (NanoEmu, 9 Dec).
+        # ART takes a cache image whose checksum matches the system one as
+        # already relocated (ImageSpace::Create): links to /system's own
+        # image are that, at no cost. The arm folder searchable (ART would
+        # make it 0700), as dex2oat runs as the app's user.
+        # Off by default while /data is in RAM: 5.0 compiles every app in
+        # /system/app at each start (they count as system apps, which its
+        # recently-used filter leaves in), and at about the iPod's speed
+        # (NanoEmu -icount shift=2) the three added apps took 20 s of it,
+        # home 8 s later; uncompiled, they still run. Worth it once /data
+        # is kept between starts (compiled once).
+        with open(os.path.join(root, "init.rc"), "a") as f:
+            f.write("\non post-fs-data\n"
+                    "    mkdir /data/dalvik-cache 0771 root root\n"
+                    "    mkdir /data/dalvik-cache/arm 0711 root root\n"
+                    "    symlink /system/framework/arm/boot.art /data/dalvik-cache/arm/system@framework@boot.art\n"
+                    "    symlink /system/framework/arm/boot.oat /data/dalvik-cache/arm/system@framework@boot.oat\n")
+        notes.append("init.rc: /data/dalvik-cache/arm/system@framework@boot.{art,oat} -> /system's (dex2oat of added apps)")
     sq = os.path.join(out, "android-%s.sqfs" % rel)
     if os.path.exists(sq):
         os.unlink(sq)

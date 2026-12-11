@@ -1,9 +1,9 @@
-OSoniPodNano: Android images (android-images-10)
+OSoniPodNano: Android images (android-images-16)
 ===============================================
 
-Builds Android 1.6, 2.2, 2.3, 4.0, 4.2.2 and 4.4 on your Mac and copies them to
-the iPod's Android folder, where the Android tile lists them. Copy
-os-tiles-13 first.
+Builds Android 1.6, 2.2, 2.3, 4.0, 4.2.2, 4.4 and 5.0 on your computer (a
+Mac or Linux) and copies them to the iPod's Android folder, where the
+Android tile lists them. Copy os-tiles-19 first.
 
 No Google file is in this folder. make-android-images.sh downloads each
 system image from dl.google.com, checks it against the SHA-1 Google
@@ -14,25 +14,39 @@ already have are used if their SHA-1 matches: it looks in ~/nano7-tests,
 
 1. TOOLS (once)
 
-    cd ~/nano7-tests/android-images-10
+    cd ~/nano7-tests/android-images-16
     sh mac/make-android-images.sh --tools          (ends with ANDROID_TOOLS_OK)
 
-If it says something is missing: sh mac/make-android-images.sh
---build-tools builds mksquashfs and debugfs here, or with Homebrew,
-brew install squashfs e2fsprogs. The two mksquashfs versions pack the same
-files differently; both builds were tested.
+If it says something is missing or too old: sh mac/make-android-images.sh
+--build-tools builds mksquashfs and debugfs here (it needs a C compiler,
+make and zlib's headers; the scripts in mac/ run on Linux too). Or install
+them: on a Mac with Homebrew, brew install squashfs e2fsprogs; on Linux,
+your package manager's squashfs-tools (4.6 or later) and e2fsprogs. The
+images come out the same file as the tested build with --build-tools (or
+Homebrew's); another mksquashfs may pack them differently, which is fine
+(it says so).
 
 
 2. IMAGES
 
-    sh mac/make-android-images.sh 1.6 2.2 2.3 4.0 4.2 4.4
+    sh mac/make-android-images.sh 1.6 2.2 2.3 4.0 4.2 4.4 5.0
 
 Name fewer versions to build fewer; with none it builds 1.6, 2.2, 2.3 and
-4.0. It ends with ANDROID_IMAGES_OK and says for each image whether it is
-the same file as the tested build. It also downloads six apps from
-F-Droid, each checked against F-Droid's SHA-256: Frozen Bubble, OpenSudoku
-and Blockinger (2.2 and up) for the iPod, and Notepad, Arity and Replica
-Island into more-apps/ in case you want them.
+4.0. Android 5.0 is the slowest by far (about 9 minutes to its home
+screen on the iPod, a minute or so to open an app) and short of memory;
+its Browser does not open (it needs Android's WebView, left out for
+memory). New in android-images-16: 5.0 no longer restarts itself while
+it starts (no "Android is upgrading" box), gives apps time to start, and
+has its own wallpaper (the Nexus phones' default from Android's open
+source); 1.6 to 4.4 are the same files as android-images-15's, so only
+5.0 needs building again. It ends with ANDROID_IMAGES_OK and says for
+each image whether it is the same file as the tested build. It also downloads seven apps from
+F-Droid, each checked against F-Droid's SHA-256: Frozen Bubble, OpenSudoku,
+Blockinger (2.2 and up) and Hacker's Keyboard for the iPod, and Notepad,
+Arity and Replica Island into more-apps/ in case you want them. Hacker's
+Keyboard (no dictionary, so it costs little memory) is the keyboard of 4.2
+and 4.4, which have none of their own; 2.2, 2.3 and 4.0 keep Android's,
+and 5.0 leaves it out (memory).
 
 
 3. COPY (iPod in Disk Mode)
@@ -41,10 +55,10 @@ Island into more-apps/ in case you want them.
 
     sh copy-android-images.sh --check
     sh copy-android-images.sh                      (ends with ANDROID_IMAGES_COPY_OK)
-    diskutil eject /Volumes/IPOD
+    sh eject-ipod.sh                               (or Finder, or your file manager)
 
-Each image it replaces is saved on the Mac first, in
-~/nano7-tests/ipod-originals/android-images-10/. Images it didn't build and
+Each image it replaces is saved on your computer first, in
+~/nano7-tests/ipod-originals/android-images-16/. Images it didn't build and
 your own apps are left alone. To take it off again:
 
     sh copy-android-images.sh --undo
@@ -55,6 +69,17 @@ USING ANDROID
 Play is Menu, Sleep/Wake is Back and Home is Home. Hold Home for 2 seconds
 to go back to the iPod.
 
+The GPU (experimental, Android 4.0 to 5.0): with an empty file named gpu
+in the iPod's Android folder, Android puts its screen together on the
+iPod's GPU instead of the CPU, which leaves the CPU more time for the
+apps. Apps still draw themselves on the CPU, and the GPU's copies of the
+windows take about 2 MB of memory, which 5.0 is short of: if 5.0 is
+slower with it, switch it off. If the GPU fails, Android starts again by
+itself once and draws without it until the iPod restarts. In Disk Mode:
+
+    sh android-gpu.sh on       (ends with ANDROID_GPU_ON)
+    sh android-gpu.sh off      (ends with ANDROID_GPU_OFF: back to the CPU)
+
 
 YOUR OWN APPS
 
@@ -64,7 +89,11 @@ start. Old Android versions need old builds of apps (F-Droid's archive
 keeps them). Each app adds a little to the start time.
 
 Nothing an app saves lasts: Android runs in memory and writes nothing to
-the iPod, so a game starts from the beginning every time.
+the iPod, so a game starts from the beginning every time, unless you turn
+saving on (the saving kit, android-save: Android 1.6 to 4.4).
+
+Android shows the time in the zone in iOS/timezone (the tiles kit's copy
+writes your computer's).
 
 To hide a built-in app, put its name in a text file Android/hide.txt, one
 name a line: Browser, Calculator, Clock, Keyboard and so on. Apps Android
@@ -86,12 +115,13 @@ WHAT'S CHANGED FROM GOOGLE'S IMAGES
 - Faster starts: on the iPod every start is a first start (nothing is
   saved), so Android re-checked every built-in app's signature each time.
   The image now brings Android's package list ready-made, made on your
-  Mac from the image's own apps. Apps that only started to sit in the
+  computer from the image's own apps. Apps that only started to sit in the
   background (the alarm setup, Music's media button receiver, widgets)
   stay off until you open them.
 - Smoother in use: the images read flash in smaller pieces (4 KB
-  read-ahead, 8 KB blocks) and 4.x keeps at most two background apps, so
-  less program code has to be read again while you use them.
+  read-ahead, 8 KB blocks) and fewer apps stay in the background (4.4:
+  none; the others: the one you just left; with os-tiles-19's linux.bin),
+  so less program code has to be read again while you use them.
 - 4.x: no window animations (at the nano's frame rate they only stutter);
   Settings, Developer options puts them back until the next start.
 - 4.4 leaves out location, telephony and apps the nano cannot use.

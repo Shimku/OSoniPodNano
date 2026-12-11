@@ -25,6 +25,17 @@ static u32 hw_stride;
 
 /* rows the panel's status lines use (mach-nano7/lcd.c), left alone here */
 extern int nano7_lcd_band;
+/* set while the GPU draws the screen itself (mach-nano7/mbx.c): nothing is
+ * copied then, and everything once it gives the screen back */
+extern int nano7_lcd_gpu;
+/* where the frame is, for the GPU (mach-nano7/lcd.c holds it) */
+struct nano7_fb565 {
+	void *va;
+	phys_addr_t pa;
+	size_t len;
+	u32 width, height;
+};
+extern struct nano7_fb565 nano7_fb565;
 
 /*
  * Only rows that changed since the last copy are converted: the panel
@@ -46,7 +57,14 @@ static int fb565_thread(void *unused)
 		const u16 *src = (const u16 *)info->screen_buffer;
 		u32 x, y, w = info->var.xres, h = info->var.yres;
 		int band = READ_ONCE(nano7_lcd_band);
-		bool all = band != last_band;	/* first frame, or the status lines came or went */
+		bool all;
+
+		if (READ_ONCE(nano7_lcd_gpu)) {
+			last_band = -1;		/* all rows when the screen comes back */
+			schedule_timeout_idle(msecs_to_jiffies(33));
+			continue;
+		}
+		all = band != last_band;	/* first frame, or the status lines came or went */
 
 		last_band = band;
 		if (band > 0 && band < h)
@@ -154,6 +172,7 @@ static int fb565_start(void)
 	info->var.activate = FB_ACTIVATE_NOW;
 	info->var.vmode = FB_VMODE_NONINTERLACED;
 	info->screen_buffer = buf;
+	nano7_fb565 = (struct nano7_fb565){ buf, virt_to_phys(buf), len, w, h };
 	info->screen_size = len;
 	info->fbops = &fb565_ops;
 	info->pseudo_palette = palette;

@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# Put the android-images-10 kit together: the Mac-side tools that make the
+# Put the android-images-16 kit together: the Mac-side tools that make the
 # Android images for the OS tiles kit's Android tile from Google's SDK
 # system images, and the copy step for the images only (iOS/linux.bin
 # stays the OS tiles kit's). No Google file and nothing made from one goes in it.
@@ -10,7 +10,7 @@
 # SHA-256 go in as the tested build, for the Mac build to compare with);
 # IMAGES_DIR_2: the same images made with the kit's --build-tools
 # (mksquashfs 4.6.1 packs the same files differently), also tested;
-# OS_TILES_KIT_DIR: os-tiles-13 (its SHA256SUMS.txt: the linux.bin to expect;
+# OS_TILES_KIT_DIR: os-tiles-19 (its SHA256SUMS.txt: the linux.bin to expect;
 # its folder name goes in tiles-NAME.txt for the copy step's messages).
 set -eu
 [ $# = 3 ] || [ $# = 4 ] || { sed -n '3,15p' "$0"; exit 2; }
@@ -21,12 +21,13 @@ sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else sh
 [ ! -e "$OUT" ] || { echo "$OUT exists; pick a new folder"; exit 1; }
 mkdir -p "$OUT/mac/files" "$OUT/LICENSES"
 cp "$HERE/copy-android-images.sh" "$OUT/"
-cp "$A/mac/make-android-images.sh" "$A/mkandroid.py" "$A/dexpatch.py" "$A/dexconst.py" "$A/pkgxml.py" "$OUT/mac/"
-cp "$A/files/iPod_nano_buttons.kl" "$A/files/iPod_nano_touch_screen.idc" "$OUT/mac/files/"
+cp "$HERE/android-gpu.sh" "$HERE/eject-ipod.sh" "$OUT/"
+cp "$A/mac/make-android-images.sh" "$A/mkandroid.py" "$A/dexpatch.py" "$A/dexconst.py" "$A/oatpatch.py" "$A/pkgxml.py" "$OUT/mac/"
+cp "$A/files/iPod_nano_buttons.kl" "$A/files/iPod_nano_touch_screen.idc" "$A/files/wallpaper-5.0.jpg" "$OUT/mac/files/"
 for d in "$IMGS" ${IMGS2:+"$IMGS2"}; do
-	( cd "$d" && for r in 1.6 2.2 2.3 4.0 4.2 4.4; do
+	( cd "$d" && for r in 1.6 2.2 2.3 4.0 4.2 4.4 5.0; do
 		if [ ! -f "android-$r.sqfs" ]; then
-			case "$r" in 4.2|4.4) continue ;; esac	# optional (make-android-images.sh 4.2 4.4)
+			case "$r" in 4.2|4.4|5.0) continue ;; esac	# optional (make-android-images.sh 4.2 4.4 5.0)
 			echo "no android-$r.sqfs in $d" >&2; exit 1
 		fi
 		echo "$(sha256 "android-$r.sqfs" | cut -d' ' -f1)  iPod/Android/android-$r.sqfs"
@@ -36,7 +37,7 @@ done > "$OUT/mac/IMAGES-SHA256SUMS.txt"
 # F-Droid's own SHA-256, which the download is checked against
 python3 -c '
 import sys
-ns = {}; exec(open(sys.argv[1]).read().split("def fetch256")[0], ns)
+ns = {"__file__": sys.argv[1]}; exec(open(sys.argv[1]).read().split("def fetch256")[0], ns)
 for n in sorted(ns["DEFAULT_APPS"]):
     print("%s  iPod/Android/apps/%s.apk" % (ns["EXTRA_APKS"][n][1], n))' "$A/mkandroid.py" >> "$OUT/mac/IMAGES-SHA256SUMS.txt"
 cp "$TILES/SHA256SUMS.txt" "$OUT/tiles-SHA256SUMS.txt"
@@ -44,6 +45,7 @@ basename "$TILES" > "$OUT/tiles-NAME.txt"
 cp "$HERE/android-images-README.txt" "$OUT/README.txt"
 cp "$HERE/android-images-SOURCES.txt" "$OUT/SOURCES.txt"
 cp "$HERE/android-images-LICENSE.txt" "$OUT/LICENSES/MIT-nano-parts.txt"
+cp "$HERE/../LICENSES/Apache-2.0.txt" "$OUT/LICENSES/Apache-2.0.txt"
 if grep -rlE '/Users/|/workspace/|/home/' "$OUT" --include='*.txt' --include='*.sh' --include='*.py'; then
 	echo "a personal path in the kit"; exit 1
 fi

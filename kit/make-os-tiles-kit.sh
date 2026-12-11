@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# Put the OS tiles kit (os-tiles-13) together from what was built:
+# Put the OS tiles kit (os-tiles-19) together from what was built:
 #   iOS/linux.bin   make os-tiles (build/os/linux-os.bin: Android,
 #                   Sailfish, Chat and the Linux shell only, the 62 MB level)
 #   Apps/*.nanoapp  NanoApps claude/os-tiles: ./start package ios, android,
@@ -42,7 +42,7 @@ done
 for n in $NAMES; do
 	[ -f "$OUT/iPod/Apps/$n.nanoapp/app.hbapp" ] || { echo "the packages have no $n.nanoapp/app.hbapp"; exit 1; }
 done
-cp "$KITSRC/copy-os-tiles.sh" "$OUT/"
+cp "$KITSRC/copy-os-tiles.sh" "$KITSRC/eject-ipod.sh" "$OUT/"
 mkdir -p "$OUT/mac" && cp "$KITSRC/../tools/nano-usb-log.sh" "$KITSRC/../tools/nano-shot.sh" "$OUT/mac/"
 cp "$KITSRC/os-tiles-README.txt" "$OUT/README.txt"
 # what linux.bin and the apps are built from, and the licence texts
@@ -50,6 +50,6 @@ cp "$KITSRC/os-tiles-NOTICES.txt" "$OUT/NOTICES.txt"
 mkdir -p "$OUT/LICENSES" && cp "$KITSRC/os-tiles-LICENSES/"* "$OUT/LICENSES/"
 ( cd "$OUT" && find iPod -type f ! -name '.*' | LC_ALL=C sort | while read -r f; do
 	echo "$(shasum -a 256 "$f" | cut -d' ' -f1)  $f"; done ) > "$OUT/SHA256SUMS.txt"
-( cd "$OUT" && shasum -a 256 copy-os-tiles.sh README.txt NOTICES.txt LICENSES/* mac/nano-usb-log.sh mac/nano-shot.sh >> SHA256SUMS.txt )
+( cd "$OUT" && shasum -a 256 copy-os-tiles.sh eject-ipod.sh README.txt NOTICES.txt LICENSES/* mac/nano-usb-log.sh mac/nano-shot.sh >> SHA256SUMS.txt )
 echo "kit: $OUT"
 cat "$OUT/SHA256SUMS.txt"

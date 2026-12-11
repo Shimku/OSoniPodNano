@@ -36,6 +36,7 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/workqueue.h>
+#include "nano7-fb565.h"
 
 #define W		240
 #define H		432
@@ -74,6 +75,14 @@ static char st_text[ST_LINES][ST_COLS + 1];
 static int st_n;
 int nano7_lcd_band;
 EXPORT_SYMBOL_GPL(nano7_lcd_band);
+/* 1 while the GPU draws the screen (mbx.c, SCENE2_OWN): fb565_lite then
+ * leaves the panel alone */
+int nano7_lcd_gpu;
+EXPORT_SYMBOL_GPL(nano7_lcd_gpu);
+/* Android's RGB565 frame (fb565_lite, once enabled): the GPU can draw it
+ * (mbx.c, SCENE2 target MBX_FB565) instead of software GL */
+struct nano7_fb565 nano7_fb565;
+EXPORT_SYMBOL_GPL(nano7_fb565);
 
 static int st_set(const char *val, const struct kernel_param *kp)
 {

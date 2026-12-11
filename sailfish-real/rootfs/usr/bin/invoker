@@ -17,6 +17,22 @@ app=$1; name=$(basename "$app"); shift
 args=; for a in "$@"; do [ "$a" = -prestart ] || args="$args $a"; done
 set -- "$app" $args
 if [ $single = 1 ] && pidof "$name" >/dev/null; then exit 0; fi
+# One app at a time: the app opened before this one (its cover on the home
+# screen) closes as this one opens, the way the kit's instructions already
+# asked to do by hand. Two Jolla apps next to the home screen do not fit in
+# the nano's 57 MB without swapping hard. SIGTERM, as when an app's cover
+# is closed. NANO_APPS=2 in Sailfish/sfreal.conf keeps the one before too.
+if [ "${NANO_APPS:-1}" = 1 ]; then
+    last=$(cat /run/nano-app.last 2>/dev/null)
+    if [ -n "$last" ] && [ "$last" != "$name" ] && pidof "$last" >/dev/null; then
+        kill -TERM $(pidof "$last") 2>/dev/null
+        echo "invoker: $last closed (one app at a time)" > /dev/console
+    fi
+    echo "$name" > /run/nano-app.last
+fi
+# the home screen is the last thing the kernel may close when memory runs
+# out (an app goes first; without lipstick Sailfish has no screen)
+for p in $(pidof lipstick); do echo -800 > /proc/$p/oom_score_adj; done 2>/dev/null
 echo "invoker: $* at $(cut -d' ' -f1 /proc/uptime) s" > /dev/console
 # QT_QPA_PLATFORM=wayland, not wayland-egl (the same Qt client, another name): Silica
 # checks for the name "wayland" and only then marks its cover window as a cover

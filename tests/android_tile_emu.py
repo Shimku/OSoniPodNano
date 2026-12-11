@@ -38,6 +38,24 @@ QUICK = "--quick" in sys.argv
 ROWS = "--rows" in sys.argv
 SLOW_INSTALLD = "--slow-installd" in sys.argv   # stage 1 starts installd 12 s late (the 1.6 race)
 SLOW_SM = "--slow-sm" in sys.argv               # stage 1 starts servicemanager 8 s late (the binder race)
+# --ipod-speed: NanoEmu at about the real iPod's pace, a little slower
+# (10 Dec, against the iPod's own times: 2.3's home screen 92 s after power
+# on here, about 70 s after the tap on the iPod; 5.0 of android-images-14
+# 974 s here, about 13 minutes on the iPod): instructions at 125 million a
+# second (-icount shift=3) and each flash page read taking 1 ms of polling
+# (NANO7_NAND_READ_US, emu/nanoemu-nand-read-time.patch; an emulator
+# without that patch ignores it). Times are then the guest's own (the
+# kernel log's), not the Mac's. sleep=off: the guest's clock never follows
+# the Mac's, so a busy Mac cannot stall it (with sleep=on, three runs on a
+# loaded Mac all ended in a soft lockup panic in the idle task: the guest's
+# clock had jumped 100 s while QEMU was not running).
+IPOD_SPEED = "--ipod-speed" in sys.argv
+# --open NAME=PKG/ACTIVITY,...: also open these (apps from Android/apps,
+# put there with --ipod-add) after the stock ones, the same way
+OPEN_MORE = [a.split("=", 1) for a in opt("--open", "").split(",") if "=" in a]
+if IPOD_SPEED:
+    os.environ.setdefault("QEMU_EXTRA", "-icount shift=3,sleep=off")
+    os.environ.setdefault("NANO7_NAND_READ_US", "1000")
 # --ipod-file NAME (repeatable): an empty Android/NAME on the volume, as a person
 # makes one in Finder (console, nosound, boost684, noboost)
 IPOD_FILES = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--ipod-file"]
@@ -48,6 +66,15 @@ IPOD_ADDS = [sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--ipod-add
 # package (its data folder, made by the package manager at every start), and
 # stage 1 said what it did with Android/apps and Android/hide.txt
 APPS_CHECK = [a for a in opt("--apps-check", "").split(",") if a]
+# --save N: saving (android/rootfs/init): the test flash grants N bands as
+# the tile's write pool, every block of the volume on the map, and an empty
+# data file Android/data-REL.img (android/mkdata.sh); /data must then be on
+# it, a line written there must be there at the next start, and nothing
+# outside the granted bands may change. --reuse-vol: the next start, on the
+# volume as the last run left it (after tests/ftl_remap.py, the iPod's
+# restart). Hold Home ends the run, as a person leaves Android.
+SAVE = int(opt("--save", "0"))
+REUSE = "--reuse-vol" in sys.argv
 T = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, T)
 import n7slot  # noqa: E402
@@ -134,11 +161,32 @@ for a in IPOD_ADDS:
     src, dest = a.split("=", 1)
     adds += ["--add", os.path.abspath(src) + "=" + dest]
     mb += os.path.getsize(src) // 1000000 + 1
-subprocess.run([sys.executable, os.path.join(T, "nand_store.py"), d, "--mb", str(mb)] + adds,
-               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-os.unlink(os.path.join(d, "volume.img"))
 store = os.path.join(d, "store.bin")
+if not (REUSE and os.path.exists(store)):
+    extra = []
+    if SAVE:
+        dimg = os.path.join(W, "data.img")
+        subprocess.run(["sh", os.path.join(os.path.dirname(T), "android", "mkdata.sh"), dimg, "64"],
+                       check=True, stdout=subprocess.DEVNULL)
+        adds += ["--add", dimg + "=Android/data-%s.img" % REL]
+        mb += 66
+        extra = ["--no-holes", "--pool", str(SAVE)]
+        for f in ("pool-history.txt", "marker.txt"):
+            if os.path.exists(os.path.join(W, f)):
+                os.unlink(os.path.join(W, f))
+    subprocess.run([sys.executable, os.path.join(T, "nand_store.py"), d, "--mb", str(mb)] + adds + extra,
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    os.unlink(os.path.join(d, "volume.img"))
 sha_before = hashlib.sha256(open(store, "rb").read()).hexdigest()
+BEFORE_PAGES = {}
+if SAVE:
+    import struct as _st0
+    _b = open(store, "rb").read()
+    for _i in range(len(_b) // (0x80 + 4 * 4096)):
+        _h = _st0.unpack_from("<4I", _b, _i * (0x80 + 4 * 4096))
+        if _h[0] == 0x4750374E:
+            BEFORE_PAGES[(_h[1], _h[2])] = _b[_i * (0x80 + 4 * 4096):(_i + 1) * (0x80 + 4 * 4096)]
+    del _b
 WAV = os.path.join(W, "audio.wav")
 
 
@@ -361,6 +409,31 @@ try:
         marks[k] = k in txt or pat in txt
     R["marks"] = marks
     step("android_home", home, "home %.0f s after Start (%.0f s after power on)" % (t_home - t_start, t_home))
+    # the guest's own time of the launcher's first frame (the kernel log's
+    # stamp on ActivityManager's "Displayed" line): with -icount this is the
+    # emulated iPod's time, whatever the Mac's load
+    gm = re.search(r"\[ *(\d+\.\d+)\] I/ActivityManager: Displayed (activity )?com\.android\.launcher", e.text())
+    if gm:
+        R["home_guest_s"] = float(gm.group(1))
+        say("launcher's first frame at %.0f s of the guest's time (after power on)" % R["home_guest_s"])
+    if SAVE:
+        txt = e.text()
+        said = re.findall(r"android-stage1: (saving: [^\n]*)", txt)
+        out = e.run("cat /proc/mounts", 60) or []
+        on = any(" /data ext4 " in l for l in out)
+        step("save_data_mounted", on, "%s | %s" % (" / ".join(said)[:160], [l.strip() for l in out if " /data " in l][:1]))
+        mk = os.path.join(W, "marker.txt")
+        if REUSE and os.path.exists(mk):
+            want = open(mk).read().strip()
+            got = " ".join(l.strip() for l in (e.run("cat /data/local/tmp/nano7-test.txt", 60) or []) if l.strip().startswith("nano7-saved"))
+            step("save_kept", got == want, "the line written at the last start: %s (now: %s)" % (want, got or "nothing"))
+        line = "nano7-saved-%d" % int(time.time())
+        # written without a sync: the Home-hold restart must save it
+        e.run("echo %s > /data/local/tmp/nano7-test.txt" % line, 60)
+        open(mk, "w").write(line + "\n")
+        st = " ".join(l.strip() for l in (e.run("cat /sys/block/nandsave/save_stats", 60) or []) if l.strip())
+        say("save stats at home: %s" % st[:200])
+        R["save_stats_home"] = st
     # --probe-after S CMD: wait S seconds after home, run CMD in the console, print its output (looking into things)
     if "--probe-after" in sys.argv:
         i = sys.argv.index("--probe-after")
@@ -593,8 +666,75 @@ try:
             e.key("home")
             time.sleep(4)
             if REL < "2.3":	# the monkey that did not return (its cmdline stays app_process)
-                e.run("for p in /proc/[0-9]*; do case \"$(cat $p/cmdline 2>/dev/null)\" in app_process*) kill ${p#/proc/};; esac; done", 30)
+                e.run("for p in /proc/[0-9]*; do case \"$(cat $p/cmdline 2>/dev/null)\" in app_process*) kill -9 ${p#/proc/};; esac; done", 30)
         mem(e, "after the apps")
+    # --switch calc,clock,settings,...: apps opened one after another with
+    # Home between them, the way a person moves between apps: Android's own
+    # time to show each ("Displayed ..." in its log), memory after each Home,
+    # which app processes are still running, and what Android or the kernel
+    # closed on the way. --bg-limit N first sets Android's background process
+    # limit (Developer options; IActivityManager call 51 in 1.6 to 4.4), to
+    # compare settings in one image.
+    if "--switch" in sys.argv:
+        if "--bg-limit" in sys.argv:
+            out = e.run("service call activity 51 i32 %s" % opt("--bg-limit", "2"), 60) or []
+            say("bg-limit %s: %s" % (opt("--bg-limit", "2"), " ".join(l.strip() for l in out)[:160]))
+        seq = [a for a in opt("--switch", "").split(",") if a]
+        pkgs = sorted({APPS.get(a, a).split("/")[0] for a in seq})
+        R["switch"] = []
+        t_all = time.time()
+        at0 = len(e.text())
+        for k, name in enumerate(seq):
+            act = APPS.get(name, name)
+            pkg = act.split("/")[0]
+            at = len(e.text())
+            t0 = time.time()
+            if "/" in act:
+                e.run("am start -n %s%s" % (act, " &" if REL < "2.3" else ""), 60)
+            else:
+                e.run("monkey -p %s -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1%s" % (pkg, " &" if REL < "2.3" else ""), 120)
+            # a fresh start logs "Displayed"; an app brought back (it was still
+            # running) does not: then its window having the focus counts
+            ok = resumed = False
+            while time.time() - t0 < 180 and not ok:
+                ok = e.wait_from(r"Displayed (?:activity )?%s/" % re.escape(pkg), at, 15)
+                if not ok:
+                    foc = " ".join(l for l in (e.run("dumpsys window windows | /nano/busybox grep mCurrentFocus", 90) or []) if "mCurrentFocus" in l)
+                    if pkg in foc and "Displayed" not in e.text()[at:]:
+                        ok = resumed = True
+            wall = time.time() - t0
+            m = re.findall(r"Displayed (?:activity )?%s/[^:\n]*: \+?([0-9smh]+)(?: ms)?" % re.escape(pkg), e.text()[at:])
+            def ms(v):
+                if v.isdigit():
+                    return int(v)
+                t = 0
+                for n, u in re.findall(r"(\d+)(ms|s|m)", v):
+                    t += int(n) * {"ms": 1, "s": 1000, "m": 60000}[u]
+                return t
+            shown = ms(m[0]) if m else None
+            time.sleep(8)
+            e.shot("16-switch-%02d-%s" % (k, name))
+            e.key("home")
+            time.sleep(8 if REL >= "4" else 5)
+            if REL < "2.3":
+                e.run("for p in /proc/[0-9]*; do case \"$(cat $p/cmdline 2>/dev/null)\" in app_process*) kill -9 ${p#/proc/};; esac; done", 30)
+            out = e.run("ps", 60) or []
+            alive = [p for p in pkgs if any(l.rstrip().endswith(p) for l in out)]
+            v = mem(e, "switch %d %s" % (k, name))
+            fr = re.search(r"MemFree: (\d+)", v)
+            sw = re.search(r"SwapFree: (\d+)", v)
+            row = {"app": name, "shown": ok, "resumed": resumed, "android_ms": shown, "wall_s": round(wall, 1), "alive": alive,
+                   "free_kb": int(fr.group(1)) if fr else None, "swapfree_kb": int(sw.group(1)) if sw else None}
+            R["switch"].append(row)
+            say("switch %d %s: shown %s%s in %s ms (%.0f s here); running after Home: %s" % (k, name, ok, " (brought back)" if resumed else "", shown, wall, " ".join(alive) or "none"))
+        txt = e.text()[at0:]
+        closed = re.findall(r"(No longer want [^\n]{0,90}|Exiting (?:empty )?application process [^ \n]+|lowmemorykiller: Killing [^\n]{0,60}|Process [a-z.]+ \(pid \d+\) has died)", txt)
+        R["switch_closed"] = closed[:60]
+        for c in closed[:40]:
+            say("switch closed: " + c.strip()[:150])
+        n_ok = sum(1 for r in R["switch"] if r["shown"])
+        tot = sum(r["android_ms"] or 0 for r in R["switch"])
+        step("switch", n_ok == len(seq), "%d of %d apps shown, Android's times add up to %.1f s (%.0f s in all)" % (n_ok, len(seq), tot / 1000.0, time.time() - t_all))
     # --rotation PKG: an app that asks for landscape (Replica Island), then
     # Home: the home screen must be upright again. The nano has no motion
     # sensor; Android kept the last app's rotation for every screen after it
@@ -619,24 +759,62 @@ try:
         # --app-taps "X,Y;key:play;X,Y": taps in the app (Android's upright
         # 240 x 432 view) or button presses (cmd:... runs a console command
         # and prints its output, for debugging), a screenshot 20 s after each
-        # (shots/14-rotation-tap-N.png)
-        for k, xy in enumerate(t for t in opt("--app-taps", "").split(";") if t):
+        # (shots/14-rotation-tap-N.png). drag:X0,Y0,X1,Y1 presses, moves
+        # slowly (1 s), holds and lets go (a game's slingshot); gap:N waits
+        # N s after each following step instead of 20
+        gap = 20
+
+        def steps():
+            # live:PATH: further steps from PATH, one a line, as they are
+            # added (a person or a script watching the shots), until "end"
+            for t in opt("--app-taps", "").split(";"):
+                if not t.startswith("live:"):
+                    if t:
+                        yield t
+                    continue
+                done = 0
+                while True:
+                    try:
+                        ls = open(t[5:]).read().splitlines()
+                    except OSError:
+                        ls = []
+                    for l in ls[done:]:
+                        done += 1
+                        if l.strip() == "end":
+                            return
+                        if l.strip():
+                            yield l.strip()
+                    time.sleep(1)
+        for k, xy in enumerate(steps()):
+            print("  app step %d: %s" % (k, xy), flush=True)
+            if xy.startswith("gap:"):
+                gap = float(xy[4:])
+                continue
             if xy.startswith("key:"):
                 e.key(xy[4:])
             elif xy.startswith("cmd:"):     # debugging: a console command, its output printed
                 for l in (e.run(xy[4:], 60) or [])[:60]:
                     print("  cmd[%s]: %s" % (xy[4:20], l.rstrip()[:160]))
                 continue
+            elif xy.startswith("drag:"):
+                x0, y0, x1, y1 = (int(v) for v in xy[5:].split(","))
+                e.touch(y0, 239 - x0, True)
+                time.sleep(0.5)
+                for s in range(1, 21):
+                    e.touch(y0 + (y1 - y0) * s // 20, 239 - (x0 + (x1 - x0) * s // 20), None)
+                    time.sleep(0.05)
+                time.sleep(0.6)
+                e.touch(y1, 239 - x1, False)
             else:
                 e.ptap(*(int(v) for v in xy.split(",")))
-            time.sleep(20)
+            time.sleep(gap)
             e.shot("14-rotation-tap-%d" % k)
         e.key("home")
         time.sleep(20)
         e.shot("14-rotation-home")
         r_home = rotation()
         if REL < "2.3":
-            e.run("for p in /proc/[0-9]*; do case \"$(cat $p/cmdline 2>/dev/null)\" in app_process*) kill ${p#/proc/};; esac; done", 30)
+            e.run("for p in /proc/[0-9]*; do case \"$(cat $p/cmdline 2>/dev/null)\" in app_process*) kill -9 ${p#/proc/};; esac; done", 30)
         step("rotation", r_app in (1, 3) and r_home == 0,
              "%s: rotation %s, then home: %s (0 is upright; shots/14-rotation-*.png)" % (pkg, r_app, r_home))
     # --scroll PKG/ACTIVITY[,swipe]: the app's list flung up and down six
@@ -682,10 +860,19 @@ try:
         time.sleep(10)
     # --keyboard: the Browser, a tap on its address bar: Android's keyboard
     # must come up (dumpsys input_method: mInputShown=true; shots/12-keyboard)
-    if "--keyboard" in sys.argv:
+    if "--keyboard" in sys.argv and REL < "2":
+        # 1.6's Browser has no address bar to tap (its address is Menu > Go;
+        # the title bar opens it from 2.0 on)
+        say("  keyboard: not checked on %s (no address bar to tap in its Browser)" % REL)
+    elif "--keyboard" in sys.argv:
         e.run("am start -a android.intent.action.VIEW -d 'about:blank' -n %s%s" % (APPS["browser"], " &" if REL < "2.3" else ""), 60)
         time.sleep(30 if REL >= "4" else 15)
         e.shot("12-browser")
+        if REL < "4":
+            # 2.x's Browser opens with "No network connection" over the
+            # page; its OK button (a tap on the blank page if it is not there)
+            e.ptap(120, 281)
+            time.sleep(5)
         e.ptap(110, 32)
         shown = False
         for k in range(8):
@@ -709,7 +896,9 @@ try:
     from urllib.parse import quote
     page = "data:text/html," + quote("<html><body><h1>iPod nano</h1><p>Android %s, Browser, offline. "
                                      "This page is in the address.</p><p><a href=\"#x\">a link</a></p></body></html>" % REL)
-    for name in ("calc", "settings", "browser", "clock"):
+    for name, comp in OPEN_MORE:
+        APPS[name] = comp
+    for name in ["calc", "settings", "browser", "clock"] + [n for n, _ in OPEN_MORE]:
         t0 = e.t()
         pos = len(e.text())
         # 1.6's am does not return after starting the activity ("thread attach
@@ -746,27 +935,62 @@ try:
             e.shot("11-browser-later")
         else:
             time.sleep(3)
-            e.shot("11-clock-later")
+            e.shot("11-%s-later" % name)
         v = mem(e, name)
         # shown means ActivityManager's "Displayed" line or the app's window on top
         step("app_" + name, not crashed and (m is not None or pkg in top), "%s; top: %s%s" % (shown, top[:90], " CRASH/ANR in log" if crashed else ""))
         if bg:
             # the am that did not return still holds a few MB: stop it (it and svc
             # are still named app_process; apps and services are renamed)
-            e.run("for p in /proc/[0-9]*; do case \"$(cat $p/cmdline 2>/dev/null)\" in app_process*) kill ${p#/proc/};; esac; done", 30)
+            e.run("for p in /proc/[0-9]*; do case \"$(cat $p/cmdline 2>/dev/null)\" in app_process*) kill -9 ${p#/proc/};; esac; done", 30)
         e.key("home")
         time.sleep(3)
     e.shot("12-home-again")
 finally:
     if e.p.poll() is None:
+        if SAVE:
+            st = " ".join(l.strip() for l in (e.run("cat /sys/block/nandsave/save_stats", 60) or []) if l.strip())
+            say("save stats before Home: %s" % st[:200])
+            R["save_stats_end"] = st
         e.key("home", hold=2.6)                   # the way back to the iPod
         ok = e.wait(r"Home held for 2 seconds", 10)
         step("hold_home_restart", ok, "kernel: 'Home held for 2 seconds, restarting the iPod'")
         time.sleep(2)
-        e.p.kill()
+        if SAVE:
+            step("save_before_restart", "saving the last changes first" in e.text() and "did not finish" not in e.text(),
+                 "kernel: 'Home held: saving the last changes first', finished in time")
+            try:                                  # the flash store written out whole
+                e.cmd("quit")
+                e.p.wait(30)
+            except Exception:
+                e.p.kill()
+        else:
+            e.p.kill()
     e.p.wait()
-    R["flash_unchanged"] = hashlib.sha256(open(store, "rb").read()).hexdigest() == sha_before
-    step("flash_unchanged", R["flash_unchanged"])
+    if SAVE:
+        # nothing outside the granted bands changed (as tests/save2_emu.py)
+        import struct as _st
+        def _pages(path):
+            b, o = open(path, "rb").read(), {}
+            for i in range(len(b) // (0x80 + 4 * 4096)):
+                h = _st.unpack_from("<4I", b, i * (0x80 + 4 * 4096))
+                if h[0] == 0x4750374E:
+                    o[(h[1], h[2])] = b[i * (0x80 + 4 * 4096):(i + 1) * (0x80 + 4 * 4096)]
+            return o
+        pl = open(os.path.join(d, "pool.txt")).read().splitlines()
+        hist = os.path.join(d, "pool-history.txt")
+        bands = {int(l.split()[0]) for l in pl[1:] if l.strip()}
+        if os.path.exists(hist):
+            for l in open(hist).read().splitlines():
+                bands |= {int(x) for x in l.split()[1:]}
+        after = _pages(store)
+        before = BEFORE_PAGES
+        outside = [k for k in set(before) | set(after) if (k[1] >> 8 & 0x7ff) not in bands and before.get(k) != after.get(k)]
+        inside = [k for k in set(after) if (k[1] >> 8 & 0x7ff) in bands and before.get(k) != after.get(k)]
+        step("flash_outside_pool_unchanged", not outside, "%d pages outside the granted bands changed; %d written inside them" % (len(outside), len(inside)))
+    else:
+        R["flash_unchanged"] = hashlib.sha256(open(store, "rb").read()).hexdigest() == sha_before
+        step("flash_unchanged", R["flash_unchanged"])
     R["tail"] = [l for l in e.text().splitlines() if not l.startswith("[nano7")][-80:]
     json.dump(R, open(os.path.join(W, "result.json"), "w"), indent=1)
     fails = [k for k, v in R["steps"].items() if not v["ok"]]

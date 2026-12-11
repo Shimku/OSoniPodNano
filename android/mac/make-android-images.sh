@@ -9,6 +9,8 @@
 #   sh mac/make-android-images.sh            1.6 2.2 2.3 4.0 (about 245 MB on the iPod)
 #   sh mac/make-android-images.sh 2.3        only 2.3.7 (61 MB)
 #   sh mac/make-android-images.sh 4.2 4.4    4.2.2 and 4.4 too (about 120 and 150 MB to download)
+#   sh mac/make-android-images.sh 5.0        5.0.2, a first try (about 190 MB on the iPod): it
+#                                 starts, but it is short of memory
 #   sh mac/make-android-images.sh --tools    only check the tools
 #   sh mac/make-android-images.sh --build-tools
 #                                 make mksquashfs and debugfs here, from their
@@ -35,14 +37,29 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 KIT=$(dirname "$HERE")
 OUT="$KIT/images"
 DL="$KIT/dl"
-# an earlier android-images kit next to this one may have built them (--build-tools)
-for d in "$KIT/tools/bin" "$KIT"/../android-images-*/tools/bin /usr/local/bin /opt/homebrew/bin /usr/local/opt/e2fsprogs/sbin /opt/homebrew/opt/e2fsprogs/sbin; do
+for d in /usr/local/bin /opt/homebrew/bin /usr/local/opt/e2fsprogs/sbin /opt/homebrew/opt/e2fsprogs/sbin /usr/sbin /sbin; do
 	[ -d "$d" ] && PATH="$PATH:$d"
 done
-# tools/bin (--build-tools) comes first
+# tools built by a kit (--build-tools: this one's, or an earlier android-images
+# kit's next to it) come before the system's: Ubuntu's own mksquashfs, for
+# instance, is 4.5 on 22.04, too old for these images
+for d in "$KIT"/../android-images-*/tools/bin; do
+	[ -d "$d" ] && PATH="$d:$PATH"
+done
+# this kit's own first, even before --build-tools has made it
 PATH="$KIT/tools/bin:$PATH"
 export PATH
 die() { echo "STOPPED: $*"; exit 1; }
+# what to install, for the computer this runs on
+if [ "$(uname -s)" = Darwin ]; then
+	CC_HINT="xcode-select --install"; PY_HINT="xcode-select --install"
+	SQ_HINT="brew install squashfs"; E2_HINT="brew install e2fsprogs"
+else
+	CC_HINT="install a C compiler, make and zlib's headers (Debian, Ubuntu, Raspberry Pi OS: sudo apt install build-essential zlib1g-dev; Fedora: sudo dnf install gcc make zlib-devel; Arch: sudo pacman -S base-devel zlib)"
+	PY_HINT="install python3 with your package manager"
+	SQ_HINT="sudo apt install squashfs-tools, dnf install squashfs-tools or pacman -S squashfs-tools; 4.6 or later"
+	E2_HINT="sudo apt install e2fsprogs, or your package manager's e2fsprogs"
+fi
 
 # --build-tools: release sources, each checked by its SHA-256 (lz4's from
 # its release page, squashfs-tools' the same as Homebrew's 4.6.1 formula,
@@ -63,7 +80,7 @@ get_src() { # URL SHA: download into tools/src, check, unpack
 	(cd "$KIT/tools/src" && tar xf "$f") || die "unpacking $(basename "$f") failed"
 }
 if [ "${1:-}" = --build-tools ]; then
-	command -v cc >/dev/null && command -v make >/dev/null || die "no compiler: xcode-select --install, then run this again"
+	command -v cc >/dev/null && command -v make >/dev/null || die "no compiler: $CC_HINT, then run this again"
 	S="$KIT/tools/src"
 	mkdir -p "$S" "$KIT/tools/bin" || die "cannot make $KIT/tools"
 	get_src "$LZ4_URL" "$LZ4_SHA"; get_src "$SQ_URL" "$SQ_SHA"; get_src "$E2_URL" "$E2_SHA"
@@ -85,19 +102,19 @@ if [ "${1:-}" = --build-tools ]; then
 fi
 
 ok=1
-command -v python3 >/dev/null || { echo "missing: python3 (xcode-select --install)"; ok=0; }
+command -v python3 >/dev/null || { echo "missing: python3 ($PY_HINT)"; ok=0; }
 command -v curl >/dev/null || { echo "missing: curl"; ok=0; }
 if command -v mksquashfs >/dev/null; then
 	v=$(mksquashfs -version 2>/dev/null | sed -n 's/^mksquashfs version \([0-9.]*\).*/\1/p' | head -n 1)
-	case "$v" in 4.[6-9]*|[5-9]*) ;; *) echo "mksquashfs $v: 4.6 or later needed (brew upgrade squashfs)"; ok=0 ;; esac
+	case "$v" in 4.[6-9]*|[5-9]*) ;; *) echo "mksquashfs $v: 4.6 or later needed (or sh mac/make-android-images.sh --build-tools)"; ok=0 ;; esac
 	# 4.6 lists the compressors in -help; 4.7 only in -help-section compression
 	{ mksquashfs -help 2>&1; mksquashfs -help-section compression 2>&1; } | grep -q lz4 || { echo "this mksquashfs has no lz4"; ok=0; }
 else
-	echo "missing: mksquashfs (brew install squashfs)"; ok=0
+	echo "missing: mksquashfs ($SQ_HINT)"; ok=0
 fi
-command -v debugfs >/dev/null || { echo "missing: debugfs (brew install e2fsprogs)"; ok=0; }
+command -v debugfs >/dev/null || { echo "missing: debugfs ($E2_HINT)"; ok=0; }
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || { echo "python3 3.9 or later needed"; ok=0; }
-[ $ok = 1 ] || die "install what is missing, then run this again (a Mac without Homebrew: sh mac/make-android-images.sh --build-tools)"
+[ $ok = 1 ] || die "install what is missing, then run this again (or build them here: sh mac/make-android-images.sh --build-tools)"
 echo "tools: python3 $(python3 -c 'import platform; print(platform.python_version())'), $(mksquashfs -version | head -n 1), $(debugfs -V 2>&1 | head -n 1)"
 [ "${1:-}" = --tools ] && { echo "ANDROID_TOOLS_OK"; exit 0; }
 
@@ -113,7 +130,7 @@ mkdir -p "$OUT/iPod/Android" "$DL" || die "cannot make $OUT"
 # mkandroid.py has for it; mkandroid.py checks again.
 SDK="$DL/android-sdk"
 mkdir -p "$SDK" || die "cannot make $SDK"
-sha1_of() { shasum -a 1 "$1" | cut -d' ' -f1; }
+sha1_of() { if command -v shasum >/dev/null 2>&1; then shasum -a 1 "$1" | cut -d' ' -f1; else sha1sum "$1" | cut -d' ' -f1; fi; }
 want_sha1() { sed -n "s/.*\"$1\", \"\([0-9a-f]\{40\}\)\".*/\1/p" "$HERE/mkandroid.py" | head -n 1; }
 zip_of() { sed -n "s/^    \"$1\": ([A-Z] + \"\([^\"]*\)\".*/\1/p" "$HERE/mkandroid.py"; }
 CAND="$DL/.candidates"
@@ -145,7 +162,7 @@ for r in $RELS; do
 done
 rm -f "$CAND"
 for r in $RELS; do
-	case "$r" in 1.6|2.2|2.3|4.0|4.2|4.4) ;; *) die "release $r: one of 1.6 2.2 2.3 4.0 4.2 4.4";; esac
+	case "$r" in 1.6|2.2|2.3|4.0|4.2|4.4|5.0) ;; *) die "release $r: one of 1.6 2.2 2.3 4.0 4.2 4.4 5.0";; esac
 	echo "== Android $r"
 	python3 "$HERE/mkandroid.py" "$r" "$OUT/work" --dl "$DL" || die "making the $r image failed (the text above says why)"
 	mv -f "$OUT/work/android-$r.sqfs" "$OUT/iPod/Android/android-$r.sqfs" || die "move failed"
@@ -157,7 +174,7 @@ python3 "$HERE/mkandroid.py" --get-apps "$OUT/iPod/Android/apps" "$KIT/more-apps
 # check numbers of what is there now, and how they compare with the build
 # these instructions were tested with (IMAGES-SHA256SUMS.txt, made on Linux)
 (cd "$OUT" && for f in iPod/Android/android-*.sqfs iPod/Android/apps/*.apk; do
-	[ -f "$f" ] && shasum -a 256 "$f"
+	[ -f "$f" ] && printf '%s  %s\n' "$(sha256 "$f")" "$f"
 done) > "$OUT/BUILT-SHA256SUMS.txt"
 # (a line per tested build: Homebrew's mksquashfs and --build-tools' 4.6.1
 # write the same files differently, and both were tested)

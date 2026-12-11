@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Print a class's static int constants from a dex (plain .dex, an .odex or
-the classes.dex in a jar), in the order the class declares them.
+"""Print a class's static int constants from a dex (plain .dex, an .odex,
+the classes.dex in a jar, or the dex files an ART .oat carries, 5.0 and up),
+in the order the class declares them.
 
   dexconst.py FILE 'Landroid/view/IWindowManager$Stub;' TRANSACTION_setAnimationScale
 
@@ -18,16 +19,36 @@ def uleb(b, o):
             return r, o
 
 
-def dex_of(path):
+def dexes_of(path):
+    """(bytes, offset of a dex in them) for each dex the file holds"""
     b = open(path, "rb").read()
     if b[:4] == b"PK\x03\x04":
-        b = zipfile.ZipFile(io.BytesIO(b)).read("classes.dex")
-    base = struct.unpack_from("<I", b, 8)[0] if b[:4] == b"dey\n" else 0
-    return b, base
+        return [(zipfile.ZipFile(io.BytesIO(b)).read("classes.dex"), 0)]
+    if b[:4] == b"dey\n":
+        return [(b, struct.unpack_from("<I", b, 8)[0])]
+    if b[:4] == b"\x7fELF":
+        # an ART .oat (boot.oat, an app's .odex): the dex files are kept
+        # whole inside it, each with its own header and file size
+        out, o = [], b.find(b"dex\n03")
+        while o >= 0:
+            if b[o + 7] == 0 and o + 0x70 <= len(b) and struct.unpack_from("<I", b, o + 0x24)[0] == 0x70:
+                out.append((b, o))
+                o = b.find(b"dex\n03", o + struct.unpack_from("<I", b, o + 0x20)[0])
+            else:
+                o = b.find(b"dex\n03", o + 1)
+        return out
+    return [(b, 0)]
 
 
 def constants(path, cls):
-    b, base = dex_of(path)
+    for b, base in dexes_of(path):
+        c = constants_in(b, base, cls)
+        if c is not None:
+            return c
+    return None
+
+
+def constants_in(b, base, cls):
     u32 = lambda o: struct.unpack_from("<I", b, base + o)[0]
     def string(i):
         o = base + u32(u32(0x3c) + 4 * i)

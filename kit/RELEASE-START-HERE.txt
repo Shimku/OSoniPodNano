@@ -1,13 +1,22 @@
 @NAME@
 ==================
 
-Android 1.6 to 4.4, Sailfish OS, a chatbot and Linux for the iPod nano 7G.
-https://github.com/Shimku/OSoniPodNano
+Android 1.6 to 5.0, Sailfish OS, webOS, a chatbot and Linux for the iPod
+nano 7G. https://github.com/Shimku/OSoniPodNano
 
 You need an iPod nano 7G with NanoApps (by NanoApps' own steps or with
-nano7kit) and a Mac. Use at your own risk: read the README on GitHub
-first. Nothing here writes firmware; the copy scripts only copy files to
-the iPod in Disk Mode, save every file they replace, and have --undo.
+nano7kit) and a Mac or a Linux computer. Use at your own risk: read the
+README on GitHub first. Nothing here writes firmware; the copy scripts
+only copy files to the iPod in Disk Mode, save every file they replace,
+and have --undo.
+
+On Linux you need python3 (3.9 or later), curl, tar, and for the image
+tools a C compiler, make and zlib's headers (Debian, Ubuntu, Raspberry Pi
+OS: sudo apt install build-essential zlib1g-dev; Fedora: sudo dnf install
+gcc make zlib-devel; Arch: sudo pacman -S base-devel zlib). A Mac needs
+the Command Line Tools (xcode-select --install). If a script says
+"python3 3.9 or later needed" and you use Anaconda, its older python3 came
+first: run conda deactivate, then the script again.
 
 1. Unpack and check (iPod not needed):
 
@@ -15,24 +24,38 @@ the iPod in Disk Mode, save every file they replace, and have --undo.
      tar -xf ~/Downloads/@NAME@.tar
      for k in @FOLDERS@; do (cd $k && shasum -a 256 -c SHA256SUMS.txt | grep -v ': OK$'); done; echo UNPACK_DONE
 
+   On Linux without shasum, use sha256sum -c SHA256SUMS.txt instead.
    Nothing may print before UNPACK_DONE.
 
-2. Make the Android and Sailfish images on the Mac, from Google's and
-   Jolla's own downloads (checked against known SHA-256 sums). Both are
-   optional (skip them for just Chat and Linux), and you can name only
-   the Android versions you want:
+2. Make the images on your computer, from Google's, Jolla's and Palm's own
+   downloads (each checked against known SHA-256 sums; none of their files
+   are in this release). Each is optional, and you can name only the
+   Android versions you want:
      @ANDROID@/README.txt, steps 1 and 2
-     @SFOS@/README.txt, steps 1 and 2
+     @SFOS@/README.txt, steps 1 and 2 (and "THE WALLPAPER" to pick
+       another of Jolla's ambiences than Origami)
+     @WEBOS@/README.txt, step 1
 
 3. Copy to the iPod (Disk Mode), in this order, each with --check first:
-     @TILES@/README.txt, "INSTALL" (all four tiles, or --only the ones
-       you want, e.g. --only android,chat)
+     @TILES@/README.txt, "INSTALL" (all the tiles, or --only the ones you
+       want, e.g. --only android,chat)
      @ANDROID@/README.txt, step 3
      @SFOS@/README.txt, step 3
+     @WEBOS@/README.txt, step 2
    With nano7kit, back up first (./start nabase backup). Without it, the
    copy scripts go on: every file they replace is saved first.
+   The tiles' copy also writes iOS/timezone (your computer's time zone, for
+   example Europe/London): Android, Sailfish and webOS show the time in it.
+   Edit that file to change it.
 
-4. Eject the iPod. Its Home screen has Android, Sailfish, Chat and Linux
+4. Optional: saving. Without it, Android starts fresh every time (its data
+   lives in memory). With it, Android keeps its settings and the apps'
+   data from one start to the next, in one 64 MB file per version on the
+   iPod: @SAVE@/README.txt. It is off unless you copy it.
+
+5. Eject the iPod: sh @TILES@/eject-ipod.sh (or Finder, or your file
+   manager). Its Home Screen has Android, Sailfish, webOS, Chat and Linux
    tiles. Hold Home for 2 seconds to get back to the iPod.
 
-To take it all off: each folder's copy script with --undo, newest first.
+To take it all off: each folder's copy script with --undo, newest first
+(@SAVE@, @WEBOS@, @SFOS@, @ANDROID@, then @TILES@).

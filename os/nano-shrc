@@ -10,3 +10,14 @@ echo "$(busybox | head -n 1 | cut -d' ' -f1-2): ls, top, free, vi, dmesg..."
 echo "The iPod's files (read-only): /mnt/ipod"
 echo "Chat: llm. Leave: the red back key, or Home."
 unset mhz; unset -f mem
+# webOS, when the webOS kit has put it on the iPod: type webos
+if [ -f /mnt/ipod/webOS/webos.sh ]; then
+    webos() { sh /mnt/ipod/webOS/webos.sh "$@"; }
+    echo "webOS 1.4.5: webos"
+fi
+# The saving test (iOS/savetest.bin, a kernel with the save driver): what
+# its self-test said. The release kernel has no save driver, so no lines.
+dmesg 2>/dev/null | grep -o 'write pool: [0-9]* free superblocks\|no write pool in the map\|write pool damaged\|saving off: [a-z0-9 ]*\|refusing to erase band [0-9]*\|self-test [A-Z]*: band [0-9]*' | sed 's/^/Save test: /'
+# its second step (savetest.bin made with nano7.savetest=2): one file
+# changed through the save driver, then checked after a restart
+case " $(cat /proc/cmdline 2>/dev/null) " in *" nano7.savetest=2 "*) sh /etc/savetest2.sh ;; esac

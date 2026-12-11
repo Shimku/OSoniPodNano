@@ -30,6 +30,12 @@ mount -t squashfs -o ro /dev/loop0 /lower || fail "not a squashfs image: $IMG"
 mount -t tmpfs -o mode=0755 tmpfs /ram
 mkdir -p /ram/u /ram/w
 [ -n "$ZRAM" ] || ZRAM=$(cat /lower/android.zram 2>/dev/null); ZRAM=${ZRAM:-24}
+# 1.6's images ask for 24 MB, 2.2 and up for 40 or more. 24 lasted 1.6's
+# start but not long use: NanoEmu, 9 Dec, fourteen app openings in a row
+# (Calculator, Clock, Settings, Browser): swap full after the third, then
+# the low memory killer closed the home screen over and over. zram takes
+# RAM only for what is swapped, so 40 costs nothing until it is used.
+[ "$ZRAM" = 24 ] && [ -z "$(arg android.zram)" ] && grep -q '^Android 1\.' /lower/android.release 2>/dev/null && ZRAM=40
 if [ -f /lower/file_contexts.bin ]; then
     # SELinux releases (7.0): init relabels / and fails with EOPNOTSUPP on an
     # overlay root (7.0's policy has no labelling rule for overlay, run 20:47).
@@ -57,6 +63,13 @@ fi
 # to the image, zram.txt with "ALGORITHM MB" (lz4 or zstd; for tests),
 # sets both for those images only.
 ZALG=lz4
+# An Android image can name its own (/android.zalg, from mkandroid.py:
+# 5.0, whose 56 MB of lz4 swap was full at its home screen). Older stage 1s
+# ignore the file and use lz4 with the image's android.zram.
+if [ -f /lower/android.zalg ]; then
+    read -r za < /lower/android.zalg
+    case "$za" in lz4|zstd) ZALG=$za ;; esac
+fi
 SF_ZALG=zstd SF_ZRAM=80
 if [ ! -f /lower/init.rc ]; then
     ZALG=$SF_ZALG; ZRAM=$SF_ZRAM
@@ -137,11 +150,64 @@ CONSOLE=; [ -n "$ANDROID" ] && [ -e /mnt/ipod/Android/console ] && CONSOLE=1 && 
     echo be00000.framebuffer > /sys/bus/platform/drivers/simple-framebuffer/unbind 2>/dev/null
     echo 1 > /sys/module/fb565_lite/parameters/enable && say "RGB565 framebuffer" ;;
 esac
+# Saving: Android's /data kept from one start to the next, in the iPod
+# file Android/data-REL.img (an ext4 file system the kit made, one per
+# release), written through the save driver (nand_save.c) into the write
+# pool the tile granted. Only with all three: a linux.bin with the save
+# driver, a pool (the tile gives one when iOS/save-tiles is on), and the
+# file; otherwise /data is in RAM as before and nothing is written. The
+# first start copies the image's own /data into the file; after that what
+# Android keeps there stays, as on a phone, across new images too (as an
+# update would). An empty file Android/data-reset (made in Finder; each new
+# one once) starts it afresh. 1.6 to 4.4 (5.0's SELinux labels: later).
+SAVED=
+RN=$(echo "$REL" | sed -n 's/^Android \([1-4]\.[0-9]\).*/\1/p')
+DF=/mnt/ipod/Android/data-$RN.img
+if [ -n "$ANDROID" ] && [ -n "$RN" ] && [ -f "$DF" ]; then
+    if [ ! -e /sys/module/nano7_save/parameters/enable ]; then
+        say "saving: this linux.bin cannot save: /data in RAM"
+    elif ! dmesg | grep -q 'write pool: [0-9]* free superblocks'; then
+        say "saving: no write pool from the tile (iOS/save-tiles): /data in RAM"
+    elif [ "$(dmesg | sed -n 's/.*write pool: \([0-9]*\) free superblocks.*/\1/p' | tail -n 1)" -lt 3 ]; then
+        # 16 MB a band; a first start writes about 27 MB (NanoEmu, 2.3,
+        # 10 Dec), and ext4 goes read-only under Android when the pool ends
+        say "saving: only $(dmesg | sed -n 's/.*write pool: \([0-9]*\) free superblocks.*/\1/p' | tail -n 1) bands to write in (3 needed): /data in RAM"
+    elif ! nanosave "$DF" > /tmp/nanosave.out 2>&1 || ! grep -q NANOSAVE_OK /tmp/nanosave.out; then
+        say "saving: $(grep -v NANOSAVE /tmp/nanosave.out | head -n 1 | cut -c1-80): /data in RAM"
+    elif ! mount -t ext4 -o noatime,nosuid,nodev,commit=5,errors=remount-ro /dev/nandsave /newroot/data 2> /tmp/mount.err; then
+        say "saving: data-$RN.img does not mount ($(head -n 1 /tmp/mount.err | cut -c1-60)): /data in RAM"
+    else
+        SAVED=1
+        r=/mnt/ipod/Android/data-reset
+        if [ -e $r ] && [ "$(cat /newroot/data/.nano7-reset 2>/dev/null)" != "$(stat -c %Y $r)" ]; then
+            for f in /newroot/data/* /newroot/data/.[!.]*; do
+                case "${f##*/}" in lost+found|"*"|".[!.]*") ;; *) rm -rf "$f" ;; esac
+            done
+            stat -c %Y $r > /newroot/data/.nano7-reset
+            say "saving: Android/data-reset: /data starts afresh"
+        fi
+        if [ ! -e /newroot/data/.nano7-data ]; then
+            cp -a /lower/data/. /newroot/data/ 2>/dev/null
+            chown 1000:1000 /newroot/data && chmod 0771 /newroot/data
+            echo "$REL" > /newroot/data/.nano7-data
+            say "saving: /data on Android/data-$RN.img, made from the image (first start)"
+        else
+            say "saving: /data on Android/data-$RN.img, as the last start left it"
+        fi
+        say "saving: $(dmesg | sed -n 's/.*write pool: \([0-9]*\) free superblocks.*/\1/p' | tail -n 1) bands granted ($(( $(dmesg | sed -n 's/.*write pool: \([0-9]*\) free superblocks.*/\1/p' | tail -n 1) * 16 )) MB to write in)"
+        # what the image puts in /data at every start (4.2 and up: its
+        # ready-made package list) must not overwrite what was kept
+        [ -e /newroot/data/system/packages.xml ] && sed -i '/copy \/system\/etc\/nano-data\//d' /newroot/init.rc
+        # what Android changes reaches the flash within about 5 s
+        echo 500 > /proc/sys/vm/dirty_expire_centisecs
+        echo 300 > /proc/sys/vm/dirty_writeback_centisecs
+    fi
+fi
 # 4.2 and up: /data on its own tmpfs (installd renames directories there,
 # which overlayfs refuses with EXDEV without xattr support on the RAM upper;
 # 4.2's installd quit at once: "Failed to move legacy media path: Cross-device
 # link", NanoEmu, 4 Dec)
-case "$(cat /lower/android.release 2>/dev/null)" in "Android 4."[2-9]*|"Android "[5-9]*|"Android 1"[0-9]*)
+[ -z "$SAVED" ] && case "$(cat /lower/android.release 2>/dev/null)" in "Android 4."[2-9]*|"Android "[5-9]*|"Android 1"[0-9]*)
     mount -t tmpfs -o mode=0771 tmpfs /newroot/data && say "/data on tmpfs" ;;
 esac
 # Any other image: empty files named softpipe or llvmpipe next to it on the
@@ -163,6 +229,41 @@ if [ -z "$ANDROID" ]; then
         [ -e "/mnt/ipod/$(dirname "$IMG")/$g" ] && gal=$g
     done
     echo $gal > /newroot/.nano-gallium && say "renderer: $gal (home screen and apps)"
+    # the app starter from this linux.bin over the image's own (Jolla's
+    # launcher runs /usr/bin/invoker for every app): one app at a time
+    if [ -f /usr/share/sailfish/invoker ] && [ -f /newroot/usr/bin/invoker ]; then
+        cp /usr/share/sailfish/invoker /newroot/usr/bin/invoker && chmod 755 /newroot/usr/bin/invoker &&
+            say "app starter: one app at a time"
+    fi
+    # Sailfish's start script and the iPod's buttons from this linux.bin
+    # over the image's own (sailfish-real/rootfs), so the image on the iPod
+    # needs no new build: the init (dsme, the screen going off, Settings
+    # for an iPod, the ambience), the Home button (nano-homekey and its
+    # NanoHomeKey.qml) and Settings' section headings. Only for the
+    # Jolla image (it has /usr/bin/lipstick).
+    if [ -f /usr/share/sailfish/init ] && [ -x /newroot/usr/bin/lipstick ]; then
+        cp /usr/share/sailfish/init /newroot/init && chmod 755 /newroot/init &&
+            cp /usr/share/sailfish/nano-homekey /newroot/usr/bin/nano-homekey && chmod 755 /newroot/usr/bin/nano-homekey &&
+            mkdir -p /newroot/usr/share/lipstick-jolla-home-qt5/compositor &&
+            cp /usr/share/sailfish/NanoHomeKey.qml /newroot/usr/share/lipstick-jolla-home-qt5/compositor/ &&
+            cp /usr/share/sailfish/nano-sections.json /newroot/usr/share/jolla-settings/entries/ &&
+            say "Sailfish: start script and Home button from this linux.bin"
+        # the time zone: the iPod's iOS/timezone (an IANA name, one line),
+        # for the init, which checks it against Sailfish's zoneinfo
+        tz=$(head -n 1 /mnt/ipod/iOS/timezone 2>/dev/null | tr -d '\r\t ')
+        [ -n "$tz" ] && printf '%s\n' "$tz" > /newroot/etc/nano-timezone && say "time zone: $tz (iOS/timezone)"
+        # Jolla's ambience, if the kit made it on the computer: bound from the
+        # iPod's disk (read only, no RAM taken), read by the init
+        for f in ambience.png ambience.txt; do
+            s="/mnt/ipod/$(dirname "$IMG")/$f"
+            if [ -s "$s" ] && mkdir -p /newroot/usr/share/nano-sfreal && : > /newroot/usr/share/nano-sfreal/$f &&
+                mount --bind "$s" /newroot/usr/share/nano-sfreal/$f; then
+                say "ambience: $(dirname "$IMG")/$f"
+            else
+                rm -f /newroot/usr/share/nano-sfreal/$f
+            fi
+        done
+    fi
     # Sailfish's /init reads /etc/nano-sfreal.conf first (shell lines,
     # export NAME=value), and so do its home screen and apps. An iPod file
     # Sailfish/sfreal.conf (plain text, for tests) takes its place; without
@@ -173,13 +274,55 @@ if [ -z "$ANDROID" ]; then
     elif [ -n "$SFCONF" ]; then
         printf '%s\n' "$SFCONF" > /newroot/etc/nano-sfreal.conf
     fi
+    # The GPU for Sailfish (sailfish-real/gpu, sfgl), with an empty file gpu
+    # next to the image (Sailfish/gpu): lipstick (the home screen and
+    # compositor) and the apps get sfgl (EGL and OpenGL ES 2.0 on the GPU)
+    # in place of Mesa, in the RAM layer over the image: /etc/nano-sfreal.conf
+    # (which Sailfish's /init reads first) puts /usr/lib/nano-gpu in front for
+    # everything it starts (only programs that draw with GL load those two
+    # libraries; sfgl takes the variable out again for what they start).
+    # Without a working GPU sfgl starts its program again without itself
+    # (Mesa); if the GPU fails later, lipstick ends with 77 and the function
+    # below starts it again without sfgl.
+    if [ -e "/mnt/ipod/$(dirname "$IMG")/gpu" ]; then
+        if [ ! -f /usr/share/sailfish/libGLESv2.so.2 ]; then say "GPU: this linux.bin has no sfgl"
+        elif [ ! -e /sys/class/misc/mbx ]; then say "GPU: no /dev/mbx in this kernel"
+        else
+            mkdir -p /newroot/usr/lib/nano-gpu && \
+                cp /usr/share/sailfish/libGLESv2.so.2 /usr/share/sailfish/libEGL.so.1 /newroot/usr/lib/nano-gpu/ && \
+                cat >> /newroot/etc/nano-sfreal.conf <<'EOS' && say "GPU: Sailfish draws with the GPU ($(dirname "$IMG")/gpu)"
+
+# stage 1 (a gpu file next to the image): sfgl, the GPU, for lipstick and the apps
+export LD_LIBRARY_PATH=/usr/lib/nano-gpu
+lipstick() {
+    env LD_PRELOAD="${LD_PRELOAD:-}" lipstick "$@"
+    r=$?
+    if [ "$r" = 77 ]; then
+        echo "sfreal: the GPU failed: lipstick starts again without it" > /dev/kmsg
+        env -u LD_LIBRARY_PATH LD_PRELOAD="${LD_PRELOAD:-}" lipstick "$@"
+        r=$?
+    fi
+    return $r
+}
+EOS
+        fi
+    fi
 fi
 # ---- Android only, from here to "end of Android only" ----
 if [ -n "$ANDROID" ]; then
 # the iPod's buttons for Android (the copy in this linux.bin wins over the
-# one in the image): Home = Home, Power = Back, Play = Menu, Volume +/-
+# one in the image): Home = Home, Power = Back, Play = Menu, Volume +/-.
+# 5.0 knows no WAKE or WAKE_DROPPED flags (its keys always wake) and threw
+# the whole file away for them ("Expected key flag label, got 'WAKE'"),
+# leaving Generic.kl: Home moved the focus, Power was Power (NanoEmu,
+# 8 Dec). For 5.0 and later the flags are left out.
 for f in /usr/share/android/*.kl; do
-    [ -f "$f" ] && mkdir -p /newroot/system/usr/keylayout && cp "$f" /newroot/system/usr/keylayout/
+    [ -f "$f" ] || continue
+    mkdir -p /newroot/system/usr/keylayout
+    case "$REL" in
+    "Android "[5-9]*) sed -E 's/[[:space:]]+WAKE(_DROPPED)?//' "$f" > "/newroot/system/usr/keylayout/${f##*/}" ;;
+    *) cp "$f" /newroot/system/usr/keylayout/ ;;
+    esac
 done
 # Apps, chosen in Finder on the iPod (Disk Mode), at every start (kit-11):
 # - Every .apk in Android/apps is one of Android's apps from the next start
@@ -188,9 +331,14 @@ done
 #   /system/app gets a link to each file, so Android takes it as one of its
 #   own apps. Nothing is installed or copied (every start begins from the
 #   image anyway). Android itself leaves out an app that needs a newer
-#   release. Native code (lib/armeabi in the .apk, else lib/armeabi-v7a)
+#   release. Native code (lib/armeabi-v7a in the .apk, else lib/armeabi)
 #   goes to /system/lib in RAM, where these releases look for a system
 #   app's libraries; a library name that is already there is left alone.
+#   armeabi-v7a first, as Android itself takes it on an ARMv7 CPU: its
+#   floating point is the CPU's own (VFP), armeabi's is done in software
+#   (a game's physics). The armeabi-v7a ABI does not include NEON, which
+#   the nano lacks (an app checks for it before using it; the kit's apps'
+#   v7a code has none: Hacker's Keyboard VFPv3-D16, Angry Birds' port VFPv2).
 #   Files starting with "._" (the Mac's extra files on FAT disks) are not apps.
 # - Android/hide.txt: built-in apps to leave out, one name a line, as in the
 #   image's /system/app (Browser, Calculator, AlarmClock or DeskClock,
@@ -204,14 +352,19 @@ if [ -d $APPS ]; then
     for f in $APPS/*; do
         b=${f##*/}
         case "$(lower "$b")" in ._*) continue ;; *.apk) ;; *) continue ;; esac
+        # the kit's keyboard (HackersKeyboard.apk) is for 4.2 and 4.4, which
+        # have none of their own; 5.0 has none either and would keep it
+        # running from the start (about 3 MB), and memory is what 5.0 is
+        # shortest of
+        case "$REL:$(lower "$b")" in "Android 5."*:hackerskeyboard.apk) say "app $b: left out on 5.0 (memory)"; continue ;; esac
         [ -f "$f" ] || continue
         s=nano-$(printf '%s' "${b%.*}" | tr -c 'A-Za-z0-9._-' '_')
         i=1; l=$s
         while [ -e "/newroot/system/app/$l.apk" ] || [ -L "/newroot/system/app/$l.apk" ]; do i=$((i + 1)); l=$s-$i; done
         ln -s "/nano/apps/$b" "/newroot/system/app/$l.apk" || continue
         ents=$(unzip -l "$f" 2>/dev/null | awk '{ print $NF }')
-        abi=armeabi
-        echo "$ents" | grep -q '^lib/armeabi/[^/]*\.so$' || abi=armeabi-v7a
+        abi=armeabi-v7a
+        echo "$ents" | grep -q '^lib/armeabi-v7a/[^/]*\.so$' || abi=armeabi
         for e in $(echo "$ents" | grep "^lib/$abi/[^/]*\.so\$"); do
             so=${e##*/}
             [ -e "/newroot/system/lib/$so" ] && { say "app $b: $so is already in /system/lib, left alone"; continue; }
@@ -274,6 +427,31 @@ case "$REL" in "Android 4.0"*|"Android 4.1"*)
         say "wallpaper size 480 x 432 (4.0)"
     fi ;;
 esac
+# The time zone. The kernel's clock is UTC (the iPod's own clock); the zone
+# is iOS/timezone on the iPod, one line such as Europe/London (the tiles
+# kit's copy writes it from the computer's zone). Android keeps its zone in
+# the persist.sys.timezone property, a file in /data/property that init
+# loads before anything starts; written at every start, so the iPod's file
+# wins over a zone picked in Settings with saving on. A name this Android's
+# zone list (tzdata, or 1.6 to 2.3's zoneinfo.idx) hasn't got, or no file:
+# Android's default, UTC, as before.
+tz=$(head -n 1 /mnt/ipod/iOS/timezone 2>/dev/null | tr -d ' \t\r')
+case "$tz" in ""|*[!A-Za-z0-9_+/-]*|/*|*..*) tz= ;; esac
+if [ -n "$tz" ]; then
+    zl=
+    for z in /newroot/system/usr/share/zoneinfo/tzdata /newroot/system/usr/share/zoneinfo/zoneinfo.idx; do
+        [ -f $z ] && zl=$z && break
+    done
+    # (names are NUL-padded in a binary index, so a plain search: a name
+    # that is only part of one passes, and Android then shows UTC anyway)
+    if [ -n "$zl" ] && grep -q -a -F "$tz" $zl; then
+        mkdir -p /newroot/data/property && chmod 700 /newroot/data/property
+        printf '%s' "$tz" > /newroot/data/property/persist.sys.timezone && chmod 600 /newroot/data/property/persist.sys.timezone
+        say "time zone: $tz (iOS/timezone)"
+    else
+        say "time zone: $tz is not in this Android's zone list: UTC"
+    fi
+fi
 # Zygote waits until installd listens. At first boot system_server asks
 # installd to make every app's data folder and compile its code (these SDK
 # images have no pre-dexopt). If it asks before installd listens, it does
@@ -286,6 +464,15 @@ esac
 mkdir -p /ram/bin /newroot/nano
 [ -x /ram/bin/busybox ] || cp /bin/busybox /ram/bin/busybox
 : > /newroot/nano/busybox && mount --bind /ram/bin/busybox /newroot/nano/busybox
+# 5.0 and up log to logd's socket instead of /dev/log/... (logger_lite), so
+# none of Android's lines reached the kernel log and Google's logd held them
+# in RAM. nanologd (android/tile/nanologd.c) takes the place of the image's
+# logd and hands each line to logger_lite, as 1.6 to 4.4 do. Only images
+# with a logd (5.0 and up); android.logd=1 keeps Google's.
+if [ -f /newroot/system/bin/logd ] && [ -x /bin/nanologd ] && [ "$(arg android.logd)" != 1 ]; then
+    cp /bin/nanologd /ram/bin/nanologd && mount --bind /ram/bin/nanologd /newroot/system/bin/logd \
+        && say "log: nanologd in place of logd (Android's log in the kernel log)"
+fi
 cat > /newroot/nano/zygote-wait.sh <<'EOS'
 # zygote, once installd listens (android/rootfs/init)
 i=0
@@ -424,6 +611,139 @@ done
 EOS
     printf '\nservice nanohome /system/bin/sh /nano-home.sh\n    oneshot\n    disabled\n\non property:sys.boot_completed=1\n    start nanohome\n' >> /newroot/init.rc
     say "home screen check after boot (4.x)" ;;
+esac
+# The GPU for SurfaceFlinger (android/gpu, n7gl), 4.0 to 5.0, with an
+# Android/gpu file on the iPod: Android's software GL (the driver EGL loads:
+# libGLES_android.so, on 4.4 libGLES_swagl.so; 5.0 loads libGLES_android.so
+# in the SDK emulator's no-GPU mode, see mkandroid.py) is copied to n7agl.so and
+# n7gl takes its name, in the RAM layer over the image (the image itself is
+# not changed). In SurfaceFlinger n7gl draws Android's frame with the GPU;
+# every other process gets the software GL as before through n7gl. /dev/mbx
+# goes to SurfaceFlinger's user and group (system, graphics) before it
+# starts. Without the GPU (an older linux.bin) n7gl falls back to software.
+# 5.0 too, though its GPU copies (about 2 MB) cost the memory it is
+# shortest of: Android/gpu off brings software GL back. Not 1.6 to 2.3:
+# their SurfaceFlinger takes each window's buffer once and expects the GPU
+# to read it live as the app draws (n7gl's copy stayed the first frame: 2.3's
+# app list never showed, NanoEmu 9 Dec), and copying every window at every
+# frame instead would cost what the GPU saves; 1.6 and 2.2's init cannot
+# give it /dev/mbx either.
+case "$REL" in "Android 4."*|"Android 5."*)
+    egl=/newroot/system/lib/egl; drv=
+    for f in $egl/libGLES_android.so $egl/libGLES_swagl.so; do [ -f "$f" ] && drv=$f; done
+    if [ -e /mnt/ipod/Android/gpu ]; then
+        # /dev here may hold only the initramfs's own nodes: the driver is
+        # looked for in sysfs (Android's ueventd makes /dev/mbx later)
+        if [ -z "$drv" ]; then say "GPU: no software GL driver in /system/lib/egl, left as it is"
+        elif [ ! -f /usr/share/android/libGLES_n7.so ]; then say "GPU: this linux.bin has no n7gl"
+        elif [ ! -e /sys/class/misc/mbx ]; then say "GPU: no /dev/mbx in this kernel"
+        else
+            # games on the GPU too (n7gl's app mode): the apps named in the
+            # iPod's Android/gpu-apps (one package a line; an empty file: none),
+            # Angry Birds (com.rovio.angrybirds) when there is no such file. Those apps open
+            # /dev/mbx themselves, so it is open to every app then.
+            if [ -f /mnt/ipod/Android/gpu-apps ]; then tr -d '\r' < /mnt/ipod/Android/gpu-apps
+            else echo com.rovio.angrybirds; fi > /newroot/system/etc/n7gl-apps.txt
+            mode=0660; grep -q '^[a-z]' /newroot/system/etc/n7gl-apps.txt 2>/dev/null && mode=0666
+            cp "$drv" $egl/n7agl.so && cp /usr/share/android/libGLES_n7.so "$drv" && chmod 644 "$drv" $egl/n7agl.so && \
+                printf '\non init\n    chown system graphics /dev/mbx\n    chmod %s /dev/mbx\n' $mode >> /newroot/init.rc && \
+                say "GPU: SurfaceFlinger draws with the GPU (Android/gpu, ${drv##*/}); games: $(grep '^[a-z]' /newroot/system/etc/n7gl-apps.txt | tr '\n' ' ' | sed 's/ $//; s/^$/none/')"
+        fi
+    fi ;;
+"Android 2.3"*)
+    # 2.3: the games only (n7gl's app mode). Its SurfaceFlinger (in
+    # system_server) keeps the software GL through n7gl, as every other
+    # process does: 2.x's own way of showing windows does not suit the GPU
+    # (see above), but a game drawing its own frames does not need that.
+    egl=/newroot/system/lib/egl; drv=$egl/libGLES_android.so
+    if [ -e /mnt/ipod/Android/gpu ] && [ -f "$drv" ] && [ -f /usr/share/android/libGLES_n7.so ] && [ -e /sys/class/misc/mbx ]; then
+        if [ -f /mnt/ipod/Android/gpu-apps ]; then tr -d '\r' < /mnt/ipod/Android/gpu-apps
+        else echo com.rovio.angrybirds; fi > /newroot/system/etc/n7gl-apps.txt
+        if grep -q '^[a-z]' /newroot/system/etc/n7gl-apps.txt 2>/dev/null; then
+            cp "$drv" $egl/n7agl.so && cp /usr/share/android/libGLES_n7.so "$drv" && chmod 644 "$drv" $egl/n7agl.so && \
+                printf '\non init\n    chown system graphics /dev/mbx\n    chmod 0666 /dev/mbx\n' >> /newroot/init.rc && \
+                say "GPU: games: $(grep '^[a-z]' /newroot/system/etc/n7gl-apps.txt | tr '\n' ' ' | sed 's/ $//') (2.3: SurfaceFlinger as before)"
+        fi
+    fi ;;
+esac
+# Apps you leave (1.6 to 2.3): the one you just left stays, older ones
+# close. Android's own background process limit (Dev Tools' setting;
+# IActivityManager call 51, setProcessLimit, the same number in 1.6, 2.2
+# and 2.3): with a limit these releases close the least recently used apps
+# whose screens are stopped and have saved their state, and keep the home
+# screen and the app before. Without one every app opened stayed (NanoEmu,
+# 9 Dec, 2.3: Calculator, Clock, Settings, Browser all kept, 4 of 40 MB
+# swap free after the fourth; with it 17 to 22 MB free, each app as quick
+# to open). 4.x: below.
+# The same script also turns window and transition animations off, as 4.x's
+# images do (anim0): at the nano's frame rate they only stutter, and they
+# keep the CPU drawing while the app opens. Android's own setting (Settings,
+# Display, Animation; 1.6: Sound & display); IWindowManager.setAnimationScale, call 38 in
+# 1.6, 41 in 2.2, 42 in 2.3 (read from each image's framework).
+case "$REL" in "Android 1.6"*) ANIM=38 ;; "Android 2.2"*) ANIM=41 ;; "Android 2.3"*) ANIM=42 ;; *) ANIM= ;; esac
+case "$REL" in "Android 1."*|"Android 2."*)
+    cat > /newroot/nano/bg.sh <<'EOS'
+B=/nano/busybox
+i=0
+while [ $i -lt 150 ]; do
+    /system/bin/service check activity 2>/dev/null | $B grep -q ': found' && break
+    $B sleep 2; i=$((i + 1))
+done
+if /system/bin/service call activity 51 i32 2 2>&1 | $B grep -q 'Parcel(00000000'; then
+    echo "android-stage1: apps: the one left stays, older ones close" > /dev/kmsg
+else
+    echo "android-stage1: apps: Android's background limit not set" > /dev/kmsg
+fi
+EOS
+    [ -n "$ANIM" ] && cat >> /newroot/nano/bg.sh <<EOS
+i=0
+while [ \$i -lt 60 ]; do
+    /system/bin/service check window 2>/dev/null | \$B grep -q ': found' && break
+    \$B sleep 2; i=\$((i + 1))
+done
+if /system/bin/service call window $ANIM i32 0 i32 0 2>&1 | \$B grep -q 'Parcel(00000000' &&
+   /system/bin/service call window $ANIM i32 1 i32 0 2>&1 | \$B grep -q 'Parcel(00000000'; then
+    echo "android-stage1: animations off" > /dev/kmsg
+fi
+EOS
+    printf '\nservice nanobg /nano/busybox sh /nano/bg.sh\n    oneshot\n' >> /newroot/init.rc
+    say "apps: the one you left stays, older ones close (after boot)" ;;
+# 4.x: apps close as they are left (Developer options' "No background
+# processes", limit 0; the images' own script set 2 since 7 Dec): 4.4
+# closes an app as soon as it is left, 4.0 and 4.2 keep the one just left
+# (their "previous app") until another opens. Android has them save their
+# state first (onSaveInstanceState, onStop) and brings it back when they
+# open again; the home screen is kept. NanoEmu, 9 Dec,
+# 4.4, Calculator, Clock, Settings and Browser twice round: 22 to 27 MB of
+# swap free throughout instead of 10 to 27, and the eight opens took 31 s
+# of Android's time instead of 41 (every app started afresh either way, as
+# the two kept were never the next one).
+"Android 4."*)
+    a=/newroot/system/etc/nano-anim.sh
+    if [ -f $a ] && grep -q 'service call activity [0-9]* i32 2 ' $a; then
+        sed -i 's/\(service call activity [0-9]*\) i32 2 /\1 i32 0 /' $a &&
+            say "apps: each closes when it is left (Android saves its state first)"
+    fi ;;
+esac
+# 5.0 ignores the Home key until the user setup is complete ("Ignoring HOME;
+# user setup not complete"). The SDK's setup app is meant to set that, but
+# on the nano it stays 0 (NanoEmu, 8 Dec: device_provisioned 1,
+# user_setup_complete 0, Home did nothing from the app list), and 4.x's
+# framework patch for it cannot be made to 5.0's prebuilt boot image. After
+# boot completed, as root: set it, read it back, a few tries (settings is an
+# app_process, slow to start while Android swaps).
+case "$REL" in "Android 5."*)
+    cat > /newroot/nano-setup.sh <<'EOS'
+for t in 1 2 3 4 5 6; do
+    v=$(settings get secure user_setup_complete 2>/dev/null)
+    if [ "$v" = 1 ]; then log -p w -t nano7 "user setup complete (try $t)"; exit 0; fi
+    settings put secure user_setup_complete 1 >/dev/null 2>&1
+    /nano/busybox sleep 10
+done
+log -p e -t nano7 "user setup still not complete"
+EOS
+    printf '\nservice nanosetup /system/bin/sh /nano-setup.sh\n    oneshot\n    disabled\n\non property:sys.boot_completed=1\n    start nanosetup\n' >> /newroot/init.rc
+    say "user setup complete after boot (5.0: the Home key)" ;;
 esac
 fi
 # ---- end of Android only ----

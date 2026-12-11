@@ -17,19 +17,19 @@ dir="$HOME/nano7-tests/usb-logs"
 port="${1:-}"
 
 if [ -z "$port" ]; then
-    echo "Waiting for the iPod's serial port (/dev/cu.usbmodem...)."
-    echo "On the iPod: an empty file iOS/usblog (touch /Volumes/IPOD/iOS/usblog), then start a tile; dock cable to this Mac."
+    echo "Waiting for the iPod's serial port (/dev/cu.usbmodem... on a Mac, /dev/ttyACM... on Linux, where you may need to be in the dialout group)."
+    echo "On the iPod: an empty file iOS/usblog (touch /Volumes/IPOD/iOS/usblog on a Mac), then start a tile; dock cable to this computer."
     echo "Ctrl-C gives up."
     while [ -z "$port" ]; do
         n=0
-        for p in /dev/cu.usbmodem*; do
+        for p in /dev/cu.usbmodem* /dev/ttyACM*; do
             [ -e "$p" ] || continue
             n=$((n + 1))
             port=$p
         done
         if [ "$n" -gt 1 ]; then
             echo "More than one port; give the iPod's one, for example:"
-            ls /dev/cu.usbmodem*
+            ls /dev/cu.usbmodem* /dev/ttyACM* 2>/dev/null
             echo "  sh $0 $port"
             exit 1
         fi

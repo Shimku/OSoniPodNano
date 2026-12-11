@@ -33,7 +33,43 @@ Kernel NEON trap emulation was not needed for this route (not measured).
 - dconf `/desktop/jolla/components/screen_rotation_angle` 0: else Silica makes
   a 432x240 (landscape) home window.
 - `QT_NO_JOURNALD_LOG=1`: Jolla's Qt logs to journald.
-- Own wallpaper: the ambience packages are not in this release's repository.
+- The wallpaper: one of Jolla's ambiences when the iPod has it (origami,
+  the Jolla Tablet's, by default; salamander, silent, sailing, flow,
+  sailfish3 from Sailfish OS 3.4.0.24's packages; redtrain from 1.1.6.27's
+  `jolla-preload-ambiences`). `mkambience.py` (stdlib only, its own
+  baseline JPEG decoder with fixed cosines, `python3 -I`) makes it on the
+  user's computer: the picture made as wide as the panel (the home screen
+  moves its wallpaper by offsets meant for that, and Jolla's picture set
+  directly left it black), 576 to 711 high (Silica's app background shows
+  the lower three quarters; 240 x 711 is the phone's 540 x 1600; the
+  tablet's 2048 x 2048 squares lose their sides), and its colours. The
+  same file on any computer (PNG stored without compression). Stage 1 binds
+  `Sailfish/ambience.png` and `ambience.txt` from the iPod; without them,
+  our own plain wallpaper.
+- dsme with only `state.so` (and `dbusproxy.so`, which it needs): mce asks
+  it for the system state. Without it mce stayed in its start-up state:
+  it turned the screen off but never on again, and never locked.
+- The screen going off: the linux.bin's backlight device
+  (`/sys/class/backlight/nano7-backlight`, buttons.c, the PMU registers
+  the iOS port uses), turned on by Sailfish's init once mce is up. mce switches it off on Power
+  and after a minute without a touch (once the home screen is up), and
+  Settings' brightness slider drives it. Before, mce had nothing to switch
+  off and the panel looked frozen, so it never blanked.
+- `nano-homekey` (`homekey.c`): a short Home shows the home screen
+  (`NanoHomeKey.qml`, the compositor's `goToHome` over D-Bus) or turns the
+  screen on. Jolla's phones have no Home key.
+- Settings for an iPod (the init, sed on Jolla's files in the RAM layer):
+  hidden what the iPod has not got or what cannot work (network,
+  location, sound, battery readout, clock service, SIM, USB modes,
+  installing software, pages that restart); About shows Apple, iPod nano (7th generation), 1.1.6.27.
+- The time zone: the iPod's `iOS/timezone` (one IANA name; the OS tiles
+  kit's copy script writes it from the computer's zone), passed on by
+  stage 1; a zone Sailfish's zoneinfo has becomes `TZ`, `/etc/localtime`
+  and `/etc/timezone` before anything starts (timed is not run), anything
+  else UTC. The image's own `/etc/localtime` is US Eastern.
+- Since kit-23 stage 1 copies the init, nano-homekey, NanoHomeKey.qml and
+  `nano-sections.json` from the linux.bin over the image's own, so an image
+  made by an earlier kit gets them without being made again.
 - `rootfs/usr/bin/invoker` + an app starter FIFO in init: the real invoker
   needs applauncherd; apps started directly from lipstick ended at once.
 - Clients use `EGL_SOFTWARE=1` (mesa's wayland shm path): the fbdev compositor
@@ -43,9 +79,10 @@ Kernel NEON trap emulation was not needed for this route (not measured).
   sizes by `theme_pixel_ratio`, but its picture loader only has the phone's
   z1.0 set, so icons drawn at their own size were twice too big and ran into
   each other in Settings and Calculator.
-- Two Settings section headings (`nano-sections.json`): Connectivity and
-  Sync and backup come from packages this release doesn't have, and showed
-  as `!!connectivity` and `!!sync_and_backup`.
+- Settings' section headings (`nano-sections.json`): Look and feel and
+  Info, whose own files (sounds, battery) are hidden.
+  (Before kit-23: Connectivity and Sync and backup, which came from
+  packages this release doesn't have and showed as `!!connectivity`.)
 
 ## Build
 `mksfreal.py CACHE OUT.sqfs` downloads the packages in `rpms.lock` from

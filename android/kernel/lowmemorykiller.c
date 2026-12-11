@@ -79,6 +79,13 @@ static unsigned long lowmem_scan(struct shrinker *s, struct shrink_control *sc)
 	}
 	if (min_score > OOM_SCORE_ADJ_MAX)
 		return SHRINK_STOP;
+	/* The app in front is spared while 16 MB of swap is free: the kernel
+	 * swaps instead. A game's load needs several MB at once, faster than
+	 * swapping frees them; Angry Birds' port (2.3 and 4.4, NanoEmu, 9 Dec)
+	 * was killed while loading with 20 MB of swap free. Background apps go
+	 * first as before, and with less swap free the app in front too. */
+	if (min_score <= 0 && get_nr_swap_pages() >= 4096)
+		min_score = 1;
 
 	rcu_read_lock();
 	/* the last one killed is still going: give it a second */

@@ -14,7 +14,12 @@
  * the iOS port's N31PMU.cpp syncRTC() does: a 1 Hz counter in registers
  * 0x40-0x43 plus the offset the iPod software keeps in 0x74-0x77 (both
  * little-endian) is Unix time, UTC. Only read, never written.
+ *
+ * It also offers the panel's backlight as a backlight device
+ * (/sys/class/backlight/nano7-backlight), for Sailfish's mce: see
+ * "Backlight" below. It does nothing until Sailfish turns it on.
  */
+#include <linux/backlight.h>
 #include <linux/delay.h>
 #include <linux/input.h>
 #include <linux/io.h>
@@ -24,10 +29,13 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/reboot.h>
+#include <linux/syscalls.h>
+#include <linux/completion.h>
 #include <linux/timekeeping.h>
 #include <linux/workqueue.h>
 
 #include "nano7-pmu.h"
+#include "nand-save.h"
 
 #define PMU_ADDR	0x73
 #define BYTE_DONE	0x100
@@ -218,6 +226,35 @@ static const struct { u32 bit; unsigned int code; } keymap[] = {
  */
 static struct workqueue_struct *btn_wq;
 
+/* With a save file in use (nand_save.c): what was changed goes to the
+ * flash before the restart. The file systems are synced on another thread
+ * and given 3 seconds; if Linux is stuck the iPod restarts anyway, so Home
+ * stays the way out whatever Linux is doing. */
+static DECLARE_COMPLETION(save_done);
+
+static void save_sync_work(struct work_struct *w)
+{
+	ksys_sync();
+	nano7_save_flush();
+	complete(&save_done);
+}
+static DECLARE_WORK(save_work, save_sync_work);
+
+static void save_before_restart(void)
+{
+	static bool once;
+
+	if (once)
+		return;
+	once = true;
+	pr_emerg("nano7: Home held: saving the last changes first\n");
+	queue_work(system_unbound_wq, &save_work);
+	if (!wait_for_completion_timeout(&save_done, 3 * HZ))
+		pr_emerg("nano7: saving did not finish in 3 s, restarting anyway\n");
+}
+
+static void nano7_bl_restore(void);
+
 static void nano7_btn_poll(struct work_struct *w)
 {
 	struct nano7_btn *b = container_of(to_delayed_work(w), struct nano7_btn, work);
@@ -314,6 +351,9 @@ static void nano7_btn_poll(struct work_struct *w)
 		if (!b->home_since)
 			b->home_since = now ? now : 1;
 		else if (ktime_ms_delta(now, b->home_since) >= HOME_HOLD_MS) {
+			if (nano7_save_active())
+				save_before_restart();
+			nano7_bl_restore();
 			pr_emerg("nano7: Home held for 2 seconds, restarting the iPod\n");
 			emergency_restart();
 		}
@@ -340,6 +380,132 @@ bool nano7_pmu_set_verify(u8 reg, u8 val)
 	return ok;
 }
 EXPORT_SYMBOL_GPL(nano7_pmu_set_verify);
+
+/*
+ * Backlight. The PMU drives the panel's backlight, as the iOS port's
+ * N31PMU.cpp does on this iPod (n31_pmu_set_backlight and
+ * n31_pmu_set_brightness): register 0x26 bit 0 switches the backlight's
+ * boost converter on and off; 0x24 (bits 10..3) and 0x25 (bits 2..0) are
+ * its 11-bit PWM duty, 0x500 by default and 0x180 the lowest that is still
+ * visible. Brightness 1..100 here is duty 0x180..0x7ff; 0 (or blanked) is
+ * off, with the duty left as it was.
+ *
+ * Sailfish's mce finds it under /sys/class/backlight and uses it: Power
+ * turns the screen off and on, the screen goes off after the time set in
+ * Settings, and the brightness slider works. Without it, mce had nothing to
+ * switch off, the panel kept the last picture and looked frozen (fifth
+ * iPod test, 5 Dec), which is why Sailfish kept its screen always on.
+ *
+ * Off until "echo 1 > /sys/module/nano7_buttons/parameters/backlight"
+ * (Sailfish's start script does that once mce is up): before that, writes change
+ * nothing, so Android, webOS and the Linux tile keep the backlight as the
+ * iPod software left it, as before.
+ */
+#if IS_ENABLED(CONFIG_BACKLIGHT_CLASS_DEVICE)
+#undef MODULE_PARAM_PREFIX
+#define MODULE_PARAM_PREFIX "nano7_buttons."
+static bool bl_enable;
+module_param_named(backlight, bl_enable, bool, 0644);
+MODULE_PARM_DESC(backlight, "1: the backlight device drives the PMU (Sailfish)");
+
+#define BL_MIN_DUTY	0x180
+#define BL_MAX_DUTY	0x7ff
+
+static int bl_done = -1;	/* the level last set, -1 none yet */
+
+static bool bl_write(u8 reg, u8 val)
+{
+	u8 rd;
+
+	return pmu_write(pmu_btn, reg, val) && pmu_read(pmu_btn, reg, &rd, 1) && rd == val;
+}
+
+static int nano7_bl_update(struct backlight_device *bd)
+{
+	int level = backlight_get_brightness(bd);
+	u32 duty;
+	u8 r26;
+	bool ok = false;
+	int i;
+
+	if (!READ_ONCE(bl_enable) || level == bl_done)
+		return 0;
+	duty = BL_MIN_DUTY + (BL_MAX_DUTY - BL_MIN_DUTY) * (u32)(max(level, 1) - 1) / 99;
+	for (i = 0; i < 8 && !ok; i++) {
+		if (i)
+			msleep(2);
+		mutex_lock(&pmu_mutex);
+		if (pmu_btn && pmu_read(pmu_btn, 0x26, &r26, 1)) {
+			if (level > 0)
+				ok = bl_write(0x24, (duty >> 3) & 0xff) && bl_write(0x25, duty & 7) &&
+				     bl_write(0x26, r26 | 1);
+			else
+				ok = bl_write(0x26, r26 & ~1u);
+		}
+		mutex_unlock(&pmu_mutex);
+	}
+	if (!ok) {
+		pr_warn("nano7-buttons: backlight %d: the PMU did not take it\n", level);
+		return -EIO;
+	}
+	if (level == 0 || bl_done <= 0)
+		pr_info("nano7-buttons: backlight %s (level %d, duty 0x%03x)\n",
+			level ? "on" : "off", level, duty);
+	bl_done = level;
+	return 0;
+}
+
+/*
+ * Holding Home restarts the iPod. With the screen off (Sailfish's Power or
+ * its timeout), the backlight's boost converter would stay off through the
+ * restart, as the PMU keeps its registers: it goes back on first (the duty
+ * was left as it was), so the iPod's own software never starts in the dark.
+ */
+static void nano7_bl_restore(void)
+{
+	u8 r26;
+
+	if (!READ_ONCE(bl_enable) || bl_done != 0 || !pmu_btn)
+		return;
+	mutex_lock(&pmu_mutex);
+	if (pmu_read(pmu_btn, 0x26, &r26, 1) && !(r26 & 1))
+		pmu_write(pmu_btn, 0x26, r26 | 1);
+	mutex_unlock(&pmu_mutex);
+	pr_emerg("nano7: backlight on again before the restart\n");
+}
+
+static const struct backlight_ops nano7_bl_ops = {
+	.update_status = nano7_bl_update,
+};
+
+/* the level the iPod software left (read only), so mce starts from it */
+static void nano7_bl_register(struct nano7_btn *b, struct device *dev)
+{
+	struct backlight_properties props = {
+		.type = BACKLIGHT_RAW,
+		.max_brightness = 100,
+		.brightness = 60,
+	};
+	struct backlight_device *bd;
+	u8 d[2];
+
+	if (pmu_read(b, 0x24, &d[0], 1) && pmu_read(b, 0x25, &d[1], 1)) {
+		u32 duty = (u32)d[0] << 3 | (d[1] & 7);
+
+		props.brightness = duty <= BL_MIN_DUTY ? 1 :
+			1 + (duty - BL_MIN_DUTY) * 99 / (BL_MAX_DUTY - BL_MIN_DUTY);
+	}
+	bd = devm_backlight_device_register(dev, "nano7-backlight", dev, b, &nano7_bl_ops, &props);
+	if (IS_ERR(bd))
+		dev_warn(dev, "no backlight device (%ld)\n", PTR_ERR(bd));
+	else
+		dev_info(dev, "backlight device, level %d of 100 (off until Sailfish turns it on)\n",
+			 props.brightness);
+}
+#else
+static void nano7_bl_register(struct nano7_btn *b, struct device *dev) { }
+static void nano7_bl_restore(void) { }
+#endif
 
 /* the clock from the PMU (see the top). Reading 0x40 latches the counter's
  * four bytes (NanoEmu's model of the PMU, from the iPod software). Below
@@ -417,6 +583,7 @@ static int nano7_btn_probe(struct platform_device *pdev)
 		b->r8_idle = r[1];
 	}
 	nano7_btn_set_clock(b, dev);
+	nano7_bl_register(b, dev);
 
 	b->input = devm_input_allocate_device(dev);
 	if (!b->input)

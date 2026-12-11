@@ -26,6 +26,14 @@ volume at 0xb8ab). --frag stores every block as its own run (block pairs
 swapped on the flash), for a volume in more pieces than the v1 map holds.
 --bad-map points one run of the map at the wrong flash pages: the driver
 must refuse those blocks (wrong FTL tag) instead of returning wrong data.
+--no-holes keeps every block on the map (saving tests).
+--pool N grants N free erase blocks (unused, all banks good) as the iOS
+app's write pool ("N31W" after the runs, header flag bit 1) for the save
+driver (nand_save.c); --pool-stale K marks the first K of them "needs
+erase" and puts old pages in them, which an erase must remove;
+--pool-live K swaps the last K for bands that hold the volume's data (a
+wrong grant, which the save driver must refuse). The pool
+goes to pool.txt too (start sequence, then band needs_erase per line).
 """
 import hashlib, os, random, struct, subprocess, sys, zlib
 
@@ -111,6 +119,10 @@ vblks = list(range(4, DIE_BLOCKS))
 rnd.shuffle(vblks)
 FTL_BASE = int(sys.argv[sys.argv.index("--ftl-base") + 1], 0) if "--ftl-base" in sys.argv else 0x0C040 + 0x100
 FRAG = "--frag" in sys.argv       # FTL block of the volume's first block (above)
+# --no-holes: every block of the volume on the map (zero runs as unmapped
+# runs, none left out), as on an iPod whose files the Mac wrote: the save
+# driver needs every block of its file on the map
+NO_HOLES = "--no-holes" in sys.argv
 extents, pages = [], {}           # pages: (ce,row) -> {sect: (meta, data)}
 blk, seq = 0, 1
 cursor = []                       # free VPNs, consumed in order
@@ -136,7 +148,7 @@ while blk < nblk:
     run = min(rnd.choice([1, 2, 3, 8, 16, 64, 200]), nblk - blk)
     chunk = vol[blk * 4096:(blk + run) * 4096]
     if chunk.count(0) == len(chunk) and rnd.random() < 0.7:
-        if rnd.random() < 0.5:                      # left out of the map
+        if rnd.random() < 0.5 and not NO_HOLES:     # left out of the map
             pass
         else:                                       # mapped as unmapped
             extents.append((blk, run, UNMAPPED, FTL_BASE + blk))
@@ -177,6 +189,35 @@ if bad_map:     # point one mapped run (not block 0) at another run's pages
     with open(os.path.join(out, "bad-run.txt"), "w") as f:
         f.write("%d %d\n" % (ea[0], n))
 
+# ---- the write pool (--pool): erase blocks no run uses ----
+POOL = int(sys.argv[sys.argv.index("--pool") + 1]) if "--pool" in sys.argv else 0
+STALE = int(sys.argv[sys.argv.index("--pool-stale") + 1]) if "--pool-stale" in sys.argv else 0
+used = {e[2] // (VBLK_PAGES * 4) for e in extents if e[2] != UNMAPPED}
+used |= {row >> 8 & 0x7ff for (ce, row) in pages}
+free = [vb for vb in vblks if vb not in used and bm[vb] == 0x0f and vb >= 4]
+pool = [(vb, 1 if i < STALE else 0) for i, vb in enumerate(sorted(free)[:POOL])]
+# --pool-live K: the last K granted bands are ones that hold blocks of the
+# volume (a wrong grant); the save driver must then refuse to save at all
+LIVE = int(sys.argv[sys.argv.index("--pool-live") + 1]) if "--pool-live" in sys.argv else 0
+if LIVE:
+    live = sorted(vb for vb in {e[2] // (VBLK_PAGES * 4) for e in extents if e[2] != UNMAPPED}
+                  if vb >= 4 and bm[vb] == 0x0f)[:LIVE]
+    pool = pool[:len(pool) - LIVE] + [(vb, 0) for vb in live]
+start_seq = (seq + 0x10000) & 0xffffffffffff
+for vb, stale in pool:
+    if not stale:
+        continue
+    for k in range(0, VBLK_PAGES * 4, 4 * 37):      # old pages here and there
+        ce, row, _ = vpn_to_phys(vb * VBLK_PAGES * 4 + k)
+        for sct in range(4):
+            meta = [0x01, rnd.randrange(1, seq), rnd.randrange(FTL_BASE, FTL_BASE + nblk), 0]
+            pages.setdefault((ce, row), {})[sct] = (meta, rnd.randbytes(4096))
+if POOL:
+    with open(os.path.join(out, "pool.txt"), "w") as f:
+        f.write("%d %d\n" % (start_seq, FTL_BASE + nblk + 0x1000))
+        for vb, stale in pool:
+            f.write("%d %d\n" % (vb, stale))
+
 # ---- NanoEmu page store: 0x80-byte header + 4 x 4 KB per page ----
 with open(os.path.join(out, "store.bin"), "wb") as f:
     for (ce, row), secs in sorted(pages.items()):
@@ -199,9 +240,15 @@ ext = b"".join(struct.pack("<4I", *e) for e in extents)
 crc = zlib.crc32(bytes(bm) + ext) & 0xffffffff
 test = next(e for e in extents if e[2] != UNMAPPED)
 hdr = struct.pack("<12I", 0x4E31334E, 1, nblk * 8, len(extents), VBLK_PAGES, 8,
-                  DIE_BLOCKS, UNMAPPED, crc, test[2], test[3], 1) + bytes(bm)
+                  DIE_BLOCKS, UNMAPPED, crc, test[2], test[3], 3 if pool else 1) + bytes(bm)
+wpool = b""
+if pool:        # N31W as the iOS app writes it (ios.c build_live_manifest)
+    ent = b"".join(struct.pack("<HBB", vb, stale, 0x0f) for vb, stale in pool)
+    body = struct.pack("<4I", start_seq & 0xffffffff, start_seq >> 32, FTL_BASE + nblk + 0x1000, len(pool))
+    wcrc = zlib.crc32(body + ent) & 0xffffffff
+    wpool = struct.pack("<2I", 0x5731334E, 1) + body + struct.pack("<2I", wcrc, 0) + ent
 with open(os.path.join(out, "map.bin"), "wb") as f:
-    f.write(hdr + ext)
+    f.write(hdr + ext + wpool)
 print("volume %d MB, %d blocks; %d map runs; %d flash pages; %d bad-bank blocks%s"
       % (VOL_MB, nblk, len(extents), len(pages), sum(1 for x in bm if x != 0x0f),
          "; bad map" if bad_map else ""))

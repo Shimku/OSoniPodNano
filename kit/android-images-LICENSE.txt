@@ -1,5 +1,6 @@
 MIT License (copy-android-images.sh, mac/make-android-images.sh, mac/mkandroid.py,
-mac/dexpatch.py, mac/files/)
+mac/dexpatch.py, mac/files/ except mac/files/wallpaper-5.0.jpg, which is
+Apache-2.0: see SOURCES.txt and LICENSES/Apache-2.0.txt)
 
 Copyright (c) 2026 Nikita Shimkus
 

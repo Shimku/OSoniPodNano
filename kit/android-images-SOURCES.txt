@@ -4,6 +4,12 @@ In this folder (MIT, LICENSES/MIT-nano-parts.txt):
 - copy-android-images.sh, mac/make-android-images.sh, mac/mkandroid.py,
   mac/dexpatch.py, mac/files/ (the iPod's key layout and touch screen
   settings for Android): github.com/Shimku/OSoniPodNano: kit/ and android/.
+- mac/files/wallpaper-5.0.jpg (Android 5.0's wallpaper, 442 x 432): the
+  wallpaper of the Nexus phones' Android 5.0, from the Android Open Source
+  Project (device/moto/shamu at android-5.0.1_r1, overlay/frameworks/base/
+  core/res/res/drawable-nodpi/default_wallpaper.jpg; Copyright (C) The
+  Android Open Source Project, Apache License 2.0, LICENSES/Apache-2.0.txt),
+  cut to its middle and made smaller for the iPod's screen.
 - mac/IMAGES-SHA256SUMS.txt: the check numbers of the images made with
   these same scripts for the emulator tests (only numbers, no image).
 - tiles-SHA256SUMS.txt: the OS tiles kit's check numbers (its linux.bin).

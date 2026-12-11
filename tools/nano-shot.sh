@@ -26,11 +26,11 @@ for a in "$@"; do
 done
 if [ -z "$port" ]; then
     n=0
-    for p in /dev/cu.usbmodem*; do
+    for p in /dev/cu.usbmodem* /dev/ttyACM*; do
         [ -e "$p" ] || continue
         n=$((n + 1)); port=$p
     done
-    [ "$n" = 1 ] || { echo "No iPod port (or more than one): plug the iPod in after starting a tile, with iOS/usblog on it. Ports:"; ls /dev/cu.usbmodem* 2>/dev/null; exit 1; }
+    [ "$n" = 1 ] || { echo "No iPod port (or more than one): plug the iPod in after starting a tile, with iOS/usblog on it. Ports:"; ls /dev/cu.usbmodem* /dev/ttyACM* 2>/dev/null; exit 1; }
 fi
 dir="$HOME/nano7-tests/shots"
 mkdir -p "$dir" || exit 1

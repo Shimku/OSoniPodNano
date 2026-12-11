@@ -24,6 +24,16 @@ menuconfig ARCH_NANO7
 	  on at run time, and (with NANO7_BT) the Bluetooth chip's UART and
 	  power, also off until turned on. No other power management.
 
+config NANO7_NAND_SAVE
+	bool "Saving to the iPod's flash (one save file, iOS-style writes), off by default"
+	depends on ARCH_NANO7 && BLOCK
+	help
+	  /dev/nandsave: one file of the iPod's disk that Linux may change,
+	  written to the flash in the iOS kernel's format into the free
+	  superblocks the iOS app granted (only when saving was turned on
+	  there). Without a grant nothing is written. The release kernel
+	  leaves this off; see nand_save.c.
+
 config NANO7_USB
 	bool "USB device mode (dwc2) for a serial console, off by default"
 	depends on ARCH_NANO7 && USB_DWC2_PERIPHERAL
@@ -44,3 +54,11 @@ config NANO7_BT
 	  UART set-up are the iOS kernel's for this iPod; sending is by DMA,
 	  as RetailOS does it. Nothing is touched until nano7_bt.enable is
 	  set to 1 (see nano7-bt.c).
+
+config NANO7_MBX
+	bool "The GPU (PowerVR MBX Lite) as /dev/mbx, set up only when opened"
+	depends on ARCH_NANO7 && HAS_DMA
+	help
+	  The iPod's GPU for programs that open /dev/mbx (first version:
+	  scenes drawn into the screen's framebuffer; initramfs/mbxtest.c).
+	  Nothing is powered or touched until /dev/mbx is first opened.

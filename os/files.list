@@ -8,6 +8,7 @@ dir /tmp 1777 0 0
 dir /root 700 0 0
 dir /etc 755 0 0
 file /etc/nano-shrc @NANOSHRC@ 644 0 0
+file /etc/savetest2.sh @SAVETEST2@ 644 0 0
 dir /bin 755 0 0
 dir /sbin 755 0 0
 dir /mnt 755 0 0
@@ -21,6 +22,7 @@ file /init @TILEINIT@ 755 0 0
 file /init.linux @NOHOME@ 755 0 0
 file /bin/android-boot @STAGE1@ 755 0 0
 file /bin/eacpipe @EACPIPE@ 755 0 0
+file /bin/nanologd @NANOLOGD@ 755 0 0
 dir /usr/share/android 755 0 0
 file /usr/share/android/iPod_nano_buttons.kl @KEYLAYOUT@ 644 0 0
 file /bin/term @TERM@ 755 0 0
@@ -32,3 +34,14 @@ file /usr/share/tiny21/TINY.BIN @TINY21@ 644 0 0
 file /bin/usbserial @USBSERIAL@ 755 0 0
 file /bin/usbconsole @USBCONSOLE@ 755 0 0
 file /bin/nano-shot @NANOSHOT@ 755 0 0
+file /bin/mbxtest @MBXTEST@ 755 0 0
+file /usr/share/android/libGLES_n7.so @N7GL@ 644 0 0
+dir /usr/share/sailfish 755 0 0
+file /usr/share/sailfish/libGLESv2.so.2 @SFGL_GLES@ 644 0 0
+file /usr/share/sailfish/libEGL.so.1 @SFGL_EGL@ 644 0 0
+file /usr/share/sailfish/invoker @SFINVOKER@ 755 0 0
+file /bin/nanosave @NANOSAVE@ 755 0 0
+file /usr/share/sailfish/init @SFINIT@ 755 0 0
+file /usr/share/sailfish/nano-homekey @SFHOMEKEY@ 755 0 0
+file /usr/share/sailfish/NanoHomeKey.qml @SFHOMEQML@ 644 0 0
+file /usr/share/sailfish/nano-sections.json @SFSECTIONS@ 644 0 0
