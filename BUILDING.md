@@ -21,9 +21,9 @@ each against its SHA-256. `LINUX_DL=/folder` reuses tarballs you already have.
     make os-tiles      # build/os/linux-os.bin, the kit's iOS/linux.bin
     make               # build/linux-nano7.bin, the older full bundle with its own Linux home
 
-The four Home Screen tiles are NanoApps apps. Their source is in
-[Shimku/NanoApps](https://github.com/Shimku/NanoApps), branch `claude/os-tiles`: `apps/android`,
-`apps/sailfish`, `apps/chat`, `apps/linux`, and `apps/ios` without its old Linux row.
+The Home Screen tiles (Android, Sailfish, webOS, Chat and Linux) are apps for nfzerox's
+[NanoApps](https://github.com/nfzerox/NanoApps): what they add to it is in
+[nanoapps/](nanoapps/), one patch against a fixed NanoApps commit.
 
 ## What's where
 

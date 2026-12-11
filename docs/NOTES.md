@@ -15,10 +15,9 @@ driver has no way to write or erase the flash.
 
 ## Build
 
-The four Home screen tiles (Android, Sailfish, Chat, Linux) are NanoApps apps; their
-source is in [Shimku/NanoApps](https://github.com/Shimku/NanoApps), branch `claude/os-tiles`
-(`apps/android`, `apps/sailfish`, `apps/chat`, `apps/linux`, and `apps/ios` without its Linux
-row). The kits take their packages from there. Everything they start is built here.
+The Home screen tiles (Android, Sailfish, webOS, Chat, Linux) are apps for nfzerox's
+NanoApps; what they add to it is in [nanoapps/](../nanoapps/) (one patch against a fixed
+NanoApps commit). Everything they start is built here.
 
 Needs the bare-metal `arm-none-eabi-` GCC (14.2 used), `make`, `curl`,
 `xz`, `bc`, `cpio`, `python3`.

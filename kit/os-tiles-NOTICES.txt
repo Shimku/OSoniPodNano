@@ -24,8 +24,8 @@ iPod/iOS/linux.bin, the Linux the tiles start, is built from:
 - OSoniPodNano's own programs: MIT (OSoniPodNano-LICENSE.txt).
 
 iPod/Apps/*.nanoapp, the tiles, are NanoApps apps built from NanoApps'
-iOS app (github.com/Shimku/NanoApps, branch claude/os-tiles): MIT
-(NanoApps-LICENSE.txt).
+iOS app (github.com/nfzerox/NanoApps, with nanoapps/tiles.patch from the
+source above): MIT (NanoApps-LICENSE.txt).
 
 iPod/Apps/Data/TinyTalk/TINYTALK2.BIN, Chat's model, is TinyTalk 2 by
 TheREZOR: CC BY-NC-SA 4.0 (README.txt next to it).

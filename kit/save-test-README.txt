@@ -35,5 +35,5 @@ Take it off again (Disk Mode):
   sh copy-save-test.sh --undo
 
 Licences: LICENSES/ (the kernel is GPL-2.0, the tile and the scripts
-MIT). Source: github.com/Shimku/OSoniPodNano (branch saving) and
-github.com/Shimku/NanoApps (branch claude/save-test).
+MIT). Source: github.com/Shimku/OSoniPodNano (nanoapps/ for the
+tile).

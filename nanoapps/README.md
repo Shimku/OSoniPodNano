@@ -1,0 +1,20 @@
+# The Home Screen tiles
+
+The tiles on the iPod's Home Screen (Android, Sailfish, webOS, Chat and Linux) are apps for
+nfzerox's [NanoApps](https://github.com/nfzerox/NanoApps). `tiles.patch` holds everything they
+add to or change in NanoApps, made against its commit `c4e4210` ("Add support for iOS",
+27 Nov 2026):
+
+- `apps/android`, `apps/sailfish`, `apps/webos`, `apps/chat`, `apps/linux`: one tile each
+- `apps/ios/ios.c` and `n7boot.h`: the code they share, which starts `iOS/linux.bin` with the
+  tile's system and, with saving on, finds the flash space Android may write to
+- `tools/`: host tests for that code
+
+To build them:
+
+    git clone https://github.com/nfzerox/NanoApps && cd NanoApps
+    git checkout c4e4210
+    git apply /path/to/OSoniPodNano/nanoapps/tiles.patch
+
+then build the apps with NanoApps' own tools (its README). NanoApps is nfzerox's and
+MIT-licensed ([LICENSE](LICENSE)), and so are these changes.

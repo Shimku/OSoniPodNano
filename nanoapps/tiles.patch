@@ -1,0 +1,2042 @@
+diff --git a/apps/android/Info.plist b/apps/android/Info.plist
+new file mode 100644
+index 0000000..14567b4
+--- /dev/null
++++ b/apps/android/Info.plist
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<plist version="1.0">
++<dict>
++	<key>CFBundleIdentifier</key>	<string>org.nanoapps.android</string>
++	<key>CFBundleName</key>		<string>Android</string>
++	<key>CFBundleExecutable</key>	<string>android</string>
++	<key>HBAppKind</key>			<integer>1</integer>
++	<key>HBIconGlyph</key>		<string>robot</string>
++	<key>HBIconColor</key>		<string>#3ddc84</string>
++</dict>
++</plist>
+diff --git a/apps/android/Makefile b/apps/android/Makefile
+new file mode 100644
+index 0000000..18e44e1
+--- /dev/null
++++ b/apps/android/Makefile
+@@ -0,0 +1,5 @@
++APP_NAME     := android
++SRCS         := ../ios/ios.c ../ios/ios_logos.c
++LV_SURFACE   := 1
++EXTRA_CFLAGS += -mno-unaligned-access -I../ios -DBOOT_TARGET=\"android\"
++include ../../sdk/hb_app.mk
+diff --git a/apps/chat/Info.plist b/apps/chat/Info.plist
+new file mode 100644
+index 0000000..b4180ea
+--- /dev/null
++++ b/apps/chat/Info.plist
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<plist version="1.0">
++<dict>
++	<key>CFBundleIdentifier</key>	<string>org.nanoapps.chat</string>
++	<key>CFBundleName</key>		<string>Chat</string>
++	<key>CFBundleExecutable</key>	<string>chat</string>
++	<key>HBAppKind</key>			<integer>1</integer>
++	<key>HBIconGlyph</key>		<string>comment-dots</string>
++	<key>HBIconColor</key>		<string>#8b5cf6</string>
++</dict>
++</plist>
+diff --git a/apps/chat/Makefile b/apps/chat/Makefile
+new file mode 100644
+index 0000000..58c74f8
+--- /dev/null
++++ b/apps/chat/Makefile
+@@ -0,0 +1,5 @@
++APP_NAME     := chat
++SRCS         := ../ios/ios.c ../ios/ios_logos.c
++LV_SURFACE   := 1
++EXTRA_CFLAGS += -mno-unaligned-access -I../ios -DBOOT_TARGET=\"chat\"
++include ../../sdk/hb_app.mk
+diff --git a/apps/ios/ios.c b/apps/ios/ios.c
+index cf62027..a47b386 100644
+--- a/apps/ios/ios.c
++++ b/apps/ios/ios.c
+@@ -16,6 +16,15 @@
+  *      0x0be80000, streams XBOT directly from PPN NAND into high DRAM, patches
+  *      boot_args (RW/RO, Native/Scaled, Non-Verbose/Verbose, Apple/Keep logo),
+  *      and jumps straight into XNU -> iOS!
++ *   5. Optional nanort mode: when /iOS/nanort.bin exists, a "nanort" row starts
++ *      that bundle instead of iOS (only when tapped; never Auto-Boot). See
++ *      nanort_stage(): no rootfs manifest, no NAND writes, the bundle is placed
++ *      in a free part of DRAM, and the way back is the iPod's normal restart.
++ *   6. Optional Linux mode: /iOS/linux.bin (n31/linux in iOSOniPodNano) gets a
++ *      "Linux" row and is started by the same nanort_stage() path and checks.
++ *   7. Optional Rockbox: /iOS/rockbox.bin (Rockbox on the same Linux, from
++ *      n31/linux/rockbox in iOSOniPodNano) gets a "Rockbox" row, started the
++ *      same way as linux.bin (same checks, same read-only volume map).
+  */
+ 
+ #include "hb_sdk.h"
+@@ -25,6 +34,7 @@
+ #include "lvgl/lvgl.h"
+ #include "n31_apple_logo.h"
+ #include "ios_logos.h"
++#include "n7boot.h"
+ #include <stdint.h>
+ #include <stdbool.h>
+ #include <stddef.h>
+@@ -94,6 +104,33 @@
+ #define XBOT_MAGIC          0x544f4258u /* "XBOT" */
+ 
+ #define IOS_DIR             "/iOS"
++#define NANORT_NAME         "nanort.bin"
++#define NANORT_PATH         "/iOS/nanort.bin"
++#define LINUX_NAME          "linux.bin"      /* Linux bundle (n31/linux in iOSOniPodNano), */
++#define LINUX_PATH          "/iOS/linux.bin" /* started the same way as nanort.bin        */
++/* The Linux tile starts Linux now (and the Android and Sailfish tiles their
++ * OS), so the iOS app no longer lists Linux. 1 brings the old row back. */
++#ifndef IOS_LINUX_ROW
++#define IOS_LINUX_ROW       0
++#endif
++#ifndef BOOT_TARGET
++#define BOOT_TARGET         ""               /* "linux" / "android" / "sailfish" / "chat" / "webos" for Home tiles */
++#endif
++/* The Home tiles tell Linux what to start in memory, never in a file on the
++ * iPod: see n7boot.h (written in nanort_stage(), step 6b). */
++#define ANDROID_DIR         "/Android"
++#define SAILFISH_IMG        "/Sailfish/sailfish.sqfs"
++#define WEBOS_IMG           "/webOS/webos.sqfs"
++#define MAX_ANDROID_IMGS    8
++#define ROCKBOX_NAME        "rockbox.bin"      /* Rockbox on Linux (n31/linux/rockbox),   */
++#define ROCKBOX_PATH        "/iOS/rockbox.bin" /* a Linux bundle, started like linux.bin  */
++#define NANORT_LO_PA        0x08000000u /* nanort bundles may use DRAM up to the */
++#define NANORT_HI_PA        0x0bd00000u /* runtime's reserved area at 0x0bd00000 */
++#define NANORT_NRFS_PA      0x0bd00000u
++#define NANORT_NRFS_MAGIC   0x5346524eu /* "NRFS" */
++#define NBLOG_PA            0x095f0000u
++#define BOOT_MODE_IOS       0u
++#define BOOT_MODE_NANORT    1u
+ #define AUTOBOOT_PATH       "/iOS/.autoboot"
+ #define SETTINGS_PATH       "/iOS/settings.cfg"
+ 
+@@ -219,15 +256,23 @@ static const uint32_t k_cld_stub[11] = {
+ 
+ /* Live handoff parameters read by takeover() (copied to private stack before MMU off) */
+ static volatile uint32_t s_want_rw;
++/* Linux tiles: a write pool for the save driver (nand_save.c) only when the
++ * iPod's iOS/save-tiles file says "on"; without it Linux gets no pool and
++ * cannot write the flash at all */
++static volatile uint32_t s_save_tiles;
++#define SAVE_TILES_PATH     "/iOS/save-tiles"
+ static volatile uint32_t s_want_native;
+ static volatile uint32_t s_logo_mode;   /* LOGO_MODE_APPLE / VERBOSE / KEEP */
+ static volatile uint32_t s_light_bezel; /* 1 for white-front nano (iOS 7-10 light boot logo) */
+ static volatile int32_t  s_devcolor;    /* Nano 7G device color index (0..11, or -1) */
+ static volatile uint32_t s_img_in_ios_dir; /* 1 if in /iOS/, 0 if legacy root / */
+ static volatile uint32_t s_kern_in_ios_dir;
++static volatile uint32_t s_boot_mode;   /* BOOT_MODE_IOS / BOOT_MODE_NANORT */
+ static char s_img_name[48];
+ static char s_kernel_name[48];
++static char s_boot_target[N7BOOT_MAX];   /* Home tiles: what Linux starts (n7boot.h) */
+ static uint32_t s_svc_stub[16] __attribute__((aligned(32)));
++static uint8_t s_wake_buf[4096] __attribute__((aligned(32)));
+ 
+ /* ---- Minimal freestanding helpers (strictly byte-safe for MMU-OFF Strongly-Ordered RAM!) ---- */
+ static inline volatile uint32_t *mmio32(uint32_t addr)
+@@ -666,6 +711,7 @@ static uint32_t s_diag_dma_st;
+ #define NBLOG_CAP 3840u
+ static char     s_nblog_buf[NBLOG_CAP];
+ static uint32_t s_nblog_len;
++static volatile uint32_t s_nblog_off; /* nanort: the bundle sits on the log page */
+ 
+ static void nblog_init(void)
+ {
+@@ -703,7 +749,9 @@ static void nblog_kv(const char *k, uint32_t v)
+ 
+ static void nblog_commit_dram(void)
+ {
+-    uint32_t pa = 0x095f0000u;
++    uint32_t pa = NBLOG_PA;
++    if (s_nblog_off)
++        return;
+     uint32_t self_lo = (uint32_t)(uintptr_t)&nblog_init & ~0xfffffu;
+     uint32_t self_hi = self_lo + 0x180000u;
+     if (pa + 4096u > self_lo && pa < self_hi)
+@@ -1192,6 +1240,15 @@ static uint32_t s_diag_mode_sts = 0u;
+ static uint32_t s_diag_last_vpn = 0u;
+ static uint32_t s_diag_last_ce_row = 0u;
+ 
++/* Where the iPod's disk (what a computer sees over USB) starts, in the FTL's
++ * 4 KiB blocks. After Apple's restore it is 0x0c040 (FTL_DISK_LBA0). wInd3x
++ * `restore --full` sizes the firmware partition to the firmware file
++ * (IPodRepartition), so the disk then starts lower: 2005 blocks lower
++ * (0x0b86b) on a Mid-2015 nano restored that way. find_disk_lba0() looks. */
++static uint32_t s_disk_lba0 = FTL_DISK_LBA0;
++static uint32_t s_disk_scan_n;       /* blocks looked at below 0x0c040 */
++static uint32_t s_wake_len;          /* bytes of the file's start in s_wake_buf */
++
+ static int fmc_read_page_pio(unsigned mode, unsigned ce, uint32_t row, unsigned sects,
+                              unsigned row_addr_bytes, unsigned full_addr_bytes, uint8_t *out_st)
+ {
+@@ -1629,12 +1686,12 @@ static int hfs_find_file(const struct l2v_ctx *c,
+     uint8_t *sec = (uint8_t *)(uintptr_t)TAKEOVER_SEC_BUF;
+     uint32_t part_lba_off = 0x40u;
+ 
+-    /* 1. Parse Apple Partition Map at FTL_DISK_LBA0 (0x0c040) */
+-    if (ftl_read_4k(c, FTL_DISK_LBA0, sec) == 0 && rd_be16(sec) == 0x4552u) {
++    /* 1. Parse Apple Partition Map at s_disk_lba0 (0x0c040 after an Apple restore) */
++    if (ftl_read_4k(c, s_disk_lba0, sec) == 0 && rd_be16(sec) == 0x4552u) {
+         uint16_t ddr_blk = rd_be16(sec + 2);
+         if (ddr_blk == 4096u) {
+             for (uint32_t idx = 1u; idx <= 16u; idx++) {
+-                if (ftl_read_4k(c, FTL_DISK_LBA0 + idx, sec) != 0) break;
++                if (ftl_read_4k(c, s_disk_lba0 + idx, sec) != 0) break;
+                 if (rd_be16(sec) != 0x504du) break;
+                 const char *pt = (const char *)(sec + 48);
+                 if (pt[0]=='A' && pt[1]=='p' && pt[2]=='p' && pt[3]=='l' &&
+@@ -1646,7 +1703,7 @@ static int hfs_find_file(const struct l2v_ctx *c,
+         } else if (ddr_blk == 512u) {
+             for (uint32_t idx = 1u; idx <= 16u; idx++) {
+                 if ((idx & 7u) == 0u || idx == 1u) {
+-                    if (ftl_read_4k(c, FTL_DISK_LBA0 + (idx >> 3), sec) != 0) break;
++                    if (ftl_read_4k(c, s_disk_lba0 + (idx >> 3), sec) != 0) break;
+                 }
+                 const uint8_t *e = sec + (idx & 7u) * 512u;
+                 if (rd_be16(e) != 0x504du) break;
+@@ -1660,7 +1717,7 @@ static int hfs_find_file(const struct l2v_ctx *c,
+         }
+     }
+ 
+-    uint32_t ftl_part_base = FTL_DISK_LBA0 + part_lba_off;
++    uint32_t ftl_part_base = s_disk_lba0 + part_lba_off;
+     *out_ftl_part_base = ftl_part_base;
+ 
+     /* 2. Read HFS+ Volume Header */
+@@ -1918,7 +1975,7 @@ static int fat32_find_file(const struct l2v_ctx *c,
+     uint8_t *fat_buf = (uint8_t *)(uintptr_t)TAKEOVER_NODE_BUF;
+     uint32_t part_lba_off = 0u;
+ 
+-    if (ftl_read_4k(c, FTL_DISK_LBA0, sec) != 0)
++    if (ftl_read_4k(c, s_disk_lba0, sec) != 0)
+         return -1;
+     /* Prefer a valid MBR FAT32 partition entry first: Windows-formatted iPods
+      * often keep a template "MSDOS5.0"/"FAT32" header (with fsz=0, root_cl=0)
+@@ -1949,7 +2006,7 @@ static int fat32_find_file(const struct l2v_ctx *c,
+             return -2;
+     }
+ 
+-    uint32_t ftl_part_base = FTL_DISK_LBA0 + part_lba_off;
++    uint32_t ftl_part_base = s_disk_lba0 + part_lba_off;
+     *out_ftl_part_base = ftl_part_base;
+ 
+     if (ftl_read_4k(c, ftl_part_base, sec) != 0)
+@@ -2024,6 +2081,92 @@ static int fat32_find_file(const struct l2v_ctx *c,
+ }
+ 
+ /* Unified file resolver: supports BOTH HFS+ and FAT32, in /iOS/ or root / */
++/* ---- Where the disk starts (read-only) ---- */
++#define DISK_SCAN_LO        0x00001040u /* firmware partition of at least 16 MiB */
++
++static int fat32_bpb_ok(const uint8_t *s)
++{
++    uint16_t bps = rd_le16(s + 11);
++    uint8_t spc = s[13];
++    return s[510] == 0x55u && s[511] == 0xAAu &&
++           s[82] == 'F' && s[83] == 'A' && s[84] == 'T' && s[85] == '3' && s[86] == '2' &&
++           (bps == 512u || bps == 1024u || bps == 2048u || bps == 4096u) &&
++           spc != 0u && (spc & (spc - 1u)) == 0u &&
++           rd_le16(s + 14) != 0u && s[16] >= 1u && s[16] <= 2u &&
++           rd_le32(s + 36) != 0u && rd_le32(s + 44) >= 2u;
++}
++
++/* Does the disk start at FTL block cand? A DOS partition table whose FAT
++ * partition starts with a FAT32 boot sector, or an Apple partition map whose
++ * Apple_HFS partition starts with an HFS+ volume header. bare_ok: also a FAT32
++ * boot sector with no partition table (only tried at 0x0c040, as before). */
++static int disk_start_ok(const struct l2v_ctx *c, uint32_t cand, int bare_ok)
++{
++    uint8_t *sec = (uint8_t *)(uintptr_t)TAKEOVER_SEC_BUF;
++    if (ftl_read_4k(c, cand, sec) != 0)
++        return 0;
++    if (rd_be16(sec) == 0x4552u && rd_be16(sec + 2) == 4096u) {
++        for (uint32_t idx = 1u; idx <= 16u; idx++) {
++            if (ftl_read_4k(c, cand + idx, sec) != 0 || rd_be16(sec) != 0x504du)
++                return 0;
++            const char *pt = (const char *)(sec + 48);
++            if (pt[0]=='A' && pt[1]=='p' && pt[2]=='p' && pt[3]=='l' &&
++                pt[4]=='e' && pt[5]=='_' && pt[6]=='H' && pt[7]=='F' && pt[8]=='S') {
++                uint32_t ps = rd_be32(sec + 8);
++                if (ps == 0u || ps > 0x10000u || ftl_read_4k(c, cand + ps, sec) != 0)
++                    return 0;
++                uint16_t sig = rd_be16(sec + 1024u);
++                return sig == 0x482bu || sig == 0x4858u;
++            }
++        }
++        return 0;
++    }
++    if (sec[510] != 0x55u || sec[511] != 0xAAu)
++        return 0;
++    for (int i = 0; i < 4; i++) {
++        const uint8_t *pe = sec + 446 + i * 16;
++        uint8_t ptype = pe[4];
++        uint32_t ps = rd_le32(pe + 8), pn = rd_le32(pe + 12);
++        if ((ptype == 0x0Bu || ptype == 0x0Cu || ptype == 0x0Eu) && ps > 0u && pn > 0u) {
++            if (ps > 0x10000u || ftl_read_4k(c, cand + ps, sec) != 0)
++                return 0;
++            return fat32_bpb_ok(sec);
++        }
++    }
++    return bare_ok ? fat32_bpb_ok(sec) : 0;
++}
++
++/* 0x0c040 first; if no disk starts there, look lower, one block at a time
++ * (never higher: above 0x0c040 is the disk itself, where a disk image file
++ * could look like a disk). Nothing found: 0x0c040, as before. */
++static void find_disk_lba0(const struct l2v_ctx *c)
++{
++    s_disk_lba0 = FTL_DISK_LBA0;
++    s_disk_scan_n = 0u;
++    if (disk_start_ok(c, FTL_DISK_LBA0, 1))
++        return;
++    for (uint32_t cand = FTL_DISK_LBA0 - 1u; cand >= DISK_SCAN_LO; cand--) {
++        s_disk_scan_n++;
++        if (disk_start_ok(c, cand, 0)) {
++            s_disk_lba0 = cand;
++            return;
++        }
++    }
++}
++
++/* The first bytes of the file as the iPod software read them (s_wake_buf,
++ * just before the handoff) must match what was found on the flash. */
++static uint32_t wake_mismatch(const uint8_t *got)
++{
++    uint32_t n = s_wake_len < 4096u ? s_wake_len : 4096u;
++    if (n < 512u)
++        return 0u;              /* nothing to compare */
++    for (uint32_t i = 0; i < n; i++)
++        if (got[i] != s_wake_buf[i])
++            return i + 1u;
++    return 0u;
++}
++
+ static int fs_find_file(const struct l2v_ctx *c,
+                         const char *subdir,
+                         const char *filename,
+@@ -2092,6 +2235,94 @@ static int translate_fexts_append(const struct l2v_ctx *c, uint32_t ftl_part_bas
+ }
+ 
+ /* ---- Build live manifest directly at 0x0be80000 (supports single file & >4 GiB split parts!) ---- */
++/* The N31W write pool after a map, from the live RetailOS sFTL: free
++ * superblocks (type 1, 2 or 9 with no live pages, not one of the write
++ * streams' current or next superblock, all banks good), fewest erases first,
++ * RETAIL_RESERVE_SB kept back for the iPod, at most WPOOL_MAX_SB. Every one
++ * is erased before its first write. The rules are upstream NanoApps' (its
++ * ios.c, December 2026: both superblocks of each stream excluded, always
++ * erase), shared by the iOS map and the Linux tiles' maps. Returns the bytes
++ * written at dst, 0 when there is nothing to grant or the tables look wrong. */
++static uint32_t build_wpool(const struct l2v_ctx *c, void *dst, uint32_t room)
++{
++    uint16_t num_sublk = *(const uint16_t *)(uintptr_t)RETAIL_NUM_SUBLK;
++    uint32_t rep_lba   = *(const uint32_t *)(uintptr_t)RETAIL_REP_LBA;
++    uint64_t write_seq = *(const uint64_t *)(uintptr_t)RETAIL_WRITE_SEQ;
++    uint32_t sb_ptr    = *(const uint32_t *)(uintptr_t)RETAIL_SB_TABLE_PTR;
++
++    if (!(num_sublk >= 0x40u && num_sublk <= c->die_blocks &&
++          rep_lba >= 0x00040000u && rep_lba <= 0x04000000u &&
++          write_seq > 0u &&
++          sb_ptr >= 0x08000000u && sb_ptr < 0x0c000000u))
++        return 0u;
++    uint32_t stream_sbs[6];
++    for (unsigned si = 0; si < 3u; si++) {
++        stream_sbs[si * 2u]      = *(const uint32_t *)(uintptr_t)(RETAIL_STREAM_BASE + si * 0x40u + 0x14u);
++        stream_sbs[si * 2u + 1u] = *(const uint32_t *)(uintptr_t)(RETAIL_STREAM_BASE + si * 0x40u + 0x18u);
++    }
++    struct { uint16_t sb; uint16_t erases; uint8_t needs_erase; } cands[256];
++    uint32_t ncands = 0u;
++    const uint8_t *sb_raw = (const uint8_t *)(uintptr_t)sb_ptr;
++    for (uint16_t sb = 4u; sb < num_sublk && ncands < 256u; sb++) {
++        const uint8_t *e = sb_raw + (uint32_t)sb * 12u;
++        uint8_t stype = e[0];
++        uint16_t live_cnt = rd_le16(e + 2u);
++        uint16_t erases   = rd_le16(e + 4u);
++        int in_stream = 0;
++        for (unsigned si = 0; si < 6u; si++) {
++            if (sb == stream_sbs[si]) { in_stream = 1; break; }
++        }
++        if ((stype == 1u || stype == 2u || stype == 9u) &&
++            live_cnt == 0u && !in_stream &&
++            bm_is_all_good(c->bitmap, sb, c->bm_stride, c->num_banks)) {
++            cands[ncands].sb = sb;
++            cands[ncands].erases = erases;
++            cands[ncands].needs_erase = 1u; /* always erase before the first write */
++            ncands++;
++        }
++    }
++    for (uint32_t i = 1u; i < ncands; i++) {
++        typeof(cands[0]) tmp = cands[i];
++        uint32_t j = i;
++        while (j > 0u) {
++            int gt = (cands[j - 1u].needs_erase > tmp.needs_erase) ||
++                     (cands[j - 1u].needs_erase == tmp.needs_erase &&
++                      (cands[j - 1u].erases > tmp.erases ||
++                       (cands[j - 1u].erases == tmp.erases && cands[j - 1u].sb > tmp.sb)));
++            if (!gt) break;
++            cands[j] = cands[j - 1u];
++            j--;
++        }
++        cands[j] = tmp;
++    }
++    uint32_t ngrant = (ncands > RETAIL_RESERVE_SB) ? (ncands - RETAIL_RESERVE_SB) : 0u;
++    if (ngrant > WPOOL_MAX_SB) ngrant = WPOOL_MAX_SB;
++    if (ngrant == 0u ||
++        sizeof(struct n31_nand_wpool_hdr) + ngrant * sizeof(struct n31_nand_free_sb) > room)
++        return 0u;
++    uint8_t full_bm_tag = (c->num_banks < 8u) ? (uint8_t)((1u << c->num_banks) - 1u) : 0xffu;
++    uint64_t start_seq = (write_seq + 0x10000ull) & 0xffffffffffffull;
++    struct n31_nand_wpool_hdr *wh = (struct n31_nand_wpool_hdr *)dst;
++    struct n31_nand_free_sb *wsb = (struct n31_nand_free_sb *)(void *)(wh + 1);
++    for (uint32_t i = 0; i < ngrant; i++) {
++        wsb[i].sb          = cands[i].sb;
++        wsb[i].needs_erase = cands[i].needs_erase;
++        wsb[i].good_bm     = full_bm_tag;
++    }
++    wh->magic        = N31W_MAGIC;
++    wh->version      = N31W_VER;
++    wh->start_seq_lo = (uint32_t)(start_seq & 0xffffffffu);
++    wh->start_seq_hi = (uint32_t)((start_seq >> 32) & 0xffffffffu);
++    wh->reported_lba = rep_lba;
++    wh->num_free_sbs = ngrant;
++    wh->reserved     = 0u;
++    uint32_t wc = 0xffffffffu;
++    wc = crc32_update(wc, (const uint8_t *)&wh->start_seq_lo, 16u);
++    wc = crc32_update(wc, (const uint8_t *)wsb, ngrant * sizeof(*wsb));
++    wh->crc32 = ~wc;
++    return (uint32_t)(sizeof(*wh) + ngrant * sizeof(*wsb));
++}
++
+ static int build_live_manifest(const struct l2v_ctx *c, const char *subdir,
+                                const char *img_name, uint32_t want_rw,
+                                const uint8_t **out_manifest_bm)
+@@ -2167,79 +2398,9 @@ static int build_live_manifest(const struct l2v_ctx *c, const char *subdir,
+ 
+     /* Optional trailing N31W write pool from live RetailOS sFTL */
+     uint32_t flags = 1u;
+-    if (want_rw) {
+-        uint16_t num_sublk = *(const uint16_t *)(uintptr_t)RETAIL_NUM_SUBLK;
+-        uint32_t rep_lba   = *(const uint32_t *)(uintptr_t)RETAIL_REP_LBA;
+-        uint64_t write_seq = *(const uint64_t *)(uintptr_t)RETAIL_WRITE_SEQ;
+-        uint32_t sb_ptr    = *(const uint32_t *)(uintptr_t)RETAIL_SB_TABLE_PTR;
+-
+-        if (num_sublk >= 0x40u && num_sublk <= c->die_blocks &&
+-            rep_lba >= 0x00040000u && rep_lba <= 0x04000000u &&
+-            write_seq > 0u &&
+-            sb_ptr >= 0x08000000u && sb_ptr < 0x0c000000u) {
+-            uint32_t stream_sbs[3];
+-            for (unsigned si = 0; si < 3u; si++)
+-                stream_sbs[si] = *(const uint32_t *)(uintptr_t)(RETAIL_STREAM_BASE + si * 0x40u + 0x18u);
+-
+-            struct { uint16_t sb; uint16_t erases; uint8_t needs_erase; } cands[256];
+-            uint32_t ncands = 0u;
+-            const uint8_t *sb_raw = (const uint8_t *)(uintptr_t)sb_ptr;
+-            for (uint16_t sb = 4u; sb < num_sublk && ncands < 256u; sb++) {
+-                const uint8_t *e = sb_raw + (uint32_t)sb * 12u;
+-                uint8_t stype = e[0];
+-                uint16_t live_cnt = rd_le16(e + 2u);
+-                uint16_t erases   = rd_le16(e + 4u);
+-                if ((stype == 1u || stype == 2u || stype == 9u) &&
+-                    live_cnt == 0u &&
+-                    sb != stream_sbs[0] && sb != stream_sbs[1] && sb != stream_sbs[2] &&
+-                    bm_is_all_good(c->bitmap, sb, c->bm_stride, c->num_banks)) {
+-                    cands[ncands].sb = sb;
+-                    cands[ncands].erases = erases;
+-                    cands[ncands].needs_erase = (stype == 1u) ? 0u : 1u;
+-                    ncands++;
+-                }
+-            }
+-            for (uint32_t i = 1u; i < ncands; i++) {
+-                typeof(cands[0]) tmp = cands[i];
+-                uint32_t j = i;
+-                while (j > 0u) {
+-                    int gt = (cands[j - 1u].needs_erase > tmp.needs_erase) ||
+-                             (cands[j - 1u].needs_erase == tmp.needs_erase &&
+-                              (cands[j - 1u].erases > tmp.erases ||
+-                               (cands[j - 1u].erases == tmp.erases && cands[j - 1u].sb > tmp.sb)));
+-                    if (!gt) break;
+-                    cands[j] = cands[j - 1u];
+-                    j--;
+-                }
+-                cands[j] = tmp;
+-            }
+-
+-            uint32_t ngrant = (ncands > RETAIL_RESERVE_SB) ? (ncands - RETAIL_RESERVE_SB) : 0u;
+-            if (ngrant > WPOOL_MAX_SB) ngrant = WPOOL_MAX_SB;
+-
+-            uint8_t full_bm_tag = (c->num_banks < 8u) ? (uint8_t)((1u << c->num_banks) - 1u) : 0xffu;
+-            uint64_t start_seq = (write_seq + 0x10000ull) & 0xffffffffffffull;
+-            struct n31_nand_wpool_hdr *wh = (struct n31_nand_wpool_hdr *)(void *)(exts + nexts);
+-            struct n31_nand_free_sb *wsb = (struct n31_nand_free_sb *)(void *)(wh + 1);
+-            for (uint32_t i = 0; i < ngrant; i++) {
+-                wsb[i].sb          = cands[i].sb;
+-                wsb[i].needs_erase = cands[i].needs_erase;
+-                wsb[i].good_bm     = full_bm_tag;
+-            }
+-            wh->magic        = N31W_MAGIC;
+-            wh->version      = N31W_VER;
+-            wh->start_seq_lo = (uint32_t)(start_seq & 0xffffffffu);
+-            wh->start_seq_hi = (uint32_t)((start_seq >> 32) & 0xffffffffu);
+-            wh->reported_lba = rep_lba;
+-            wh->num_free_sbs = ngrant;
+-            wh->reserved     = 0u;
+-            uint32_t wc = 0xffffffffu;
+-            wc = crc32_update(wc, (const uint8_t *)&wh->start_seq_lo, 16u);
+-            wc = crc32_update(wc, (const uint8_t *)wsb, ngrant * sizeof(*wsb));
+-            wh->crc32 = ~wc;
+-            flags |= 2u;
+-        }
+-    }
++    if (want_rw && build_wpool(c, exts + nexts,
++                               MANIFEST_MAX_BYTES - (uint32_t)((uintptr_t)(exts + nexts) - MANIFEST_PHYS)))
++        flags |= 2u;
+ 
+     uint32_t mc = 0xffffffffu;
+     mc = crc32_update(mc, bm_dst, bm_len);
+@@ -2416,7 +2577,9 @@ static uint32_t cl_svc7_call(uint32_t magic)
+ }
+ 
+ struct takeover_args {
++    uint32_t mode;
+     uint32_t want_rw;
++    uint32_t save_tiles;  /* Linux: grant a write pool (iOS/save-tiles) */
+     uint32_t want_native;
+     uint32_t logo_mode;
+     uint32_t light_bezel;
+@@ -2425,8 +2588,577 @@ struct takeover_args {
+     uint32_t kern_in_ios_dir;
+     char     img_name[48];
+     char     kern_name[48];
++    char     boot_target[N7BOOT_MAX];  /* Home tiles: "" or "<os> [image]" */
+ };
+ 
++__attribute__((noinline, noreturn))
++static void takeover_stage2(const struct takeover_args *ta);
++
++/* ---- nanort mode (BOOT_MODE_NANORT) ----
++ * Loads /iOS/nanort.bin, an XBOT bundle built by n31/nanort/pack.py in
++ * iOSOniPodNano, and jumps to it. Differences from the iOS path:
++ *  - no rootfs manifest and no N31W write pool: nothing is ever written to
++ *    NAND (the reads are the same read-only PPN reads iOS uses);
++ *  - the bundle may be larger than xnu_ios.bin (big model files), so instead
++ *    of the two fixed staging addresses it is put at a 1 MiB step of DRAM
++ *    (the one leaving the biggest free block) clear of this app (with 2 MiB
++ *    margins), of everything the bundle's own stub will write (its region
++ *    table) and of the stub's 16 KiB page-table area (if it covers the boot
++ *    log page, the log stops there); all of 0x0bd00000 and up (the
++ *    runtime's own area, frame buffer, this stack, buffers) is never used;
++ *  - the good-bank bitmap is copied out of RetailOS memory first, since the
++ *    bundle may be streamed over it;
++ *  - if no single block fits (a big bundle while this app sits in the
++ *    middle of memory), the head goes where the whole bundle will end up,
++ *    as far as this app, and the rest to another free block; nanort joins
++ *    the pieces once this app is gone (nanort_place, ".nanort-split");
++ *  - the place used is written into the bundle's NRFS file table
++ *    (bundle_start/bundle_end) so nanort can find its files;
++ *  - the header is checked (the stub runs with the MMU off, where a bad
++ *    address would hang rather than restart) and so is the bundle's CRC-32,
++ *    before any of it runs; nanort checks the CRC again when it starts.
++ * Every failure shows a colour and restarts through the watchdog, as the
++ * iOS path does. */
++static uint32_t s_crc_tab[256];
++
++static uint32_t nanort_crc32(const uint8_t *p, uint32_t n, uint32_t c)
++{
++    if (!s_crc_tab[1])
++        for (uint32_t i = 0; i < 256u; i++) {
++            uint32_t v = i;
++            for (int k = 0; k < 8; k++) v = (v & 1u) ? 0xedb88320u ^ (v >> 1) : v >> 1;
++            s_crc_tab[i] = v;
++        }
++    c = ~c;
++    while (n--) c = s_crc_tab[(c ^ *p++) & 0xffu] ^ (c >> 8);
++    return ~c;
++}
++
++static int ranges_overlap(uint32_t a, uint32_t alen, uint32_t b, uint32_t blen)
++{
++    return a < b + blen && b < a + alen;
++}
++
++static void nanort_progress(uint32_t done, uint32_t total)
++{
++    volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)PHYS_FB;
++    uint32_t fill = total ? (uint32_t)(((uint64_t)done * 216u) / total) : 0u;
++    for (uint32_t y = 413u; y < 423u; y++)
++        for (uint32_t x = 11u; x < 229u; x++) {
++            uint32_t c = 0xff334155u;
++            if (y >= 414u && y < 422u && x >= 12u && x < 228u)
++                c = ((x - 12u) < fill) ? 0xff22c55eu : 0xff1e293bu;
++            fb[y * 240u + x] = c;
++        }
++    __asm__ volatile("dsb sy" ::: "memory");
++    lcd_push_fb_sync(PHYS_FB);
++}
++
++/* Where to put a nanort bundle of ksize bytes while this app still runs.
++ * First choice: one free block (1 MiB steps) clear of the app (with its
++ * margins), of everything the stub writes (regions, its 16 KiB page table)
++ * and leaving nanort the biggest free block. If no single block fits (a big
++ * bundle with the app in the middle of memory): the final place only has to
++ * avoid what the stub writes; its head (at least min_head bytes, everything
++ * the stub copies) goes there up to the app, and the rest to any free 1 MiB
++ * step clear of the app, the head and the stub's writes. nanort moves the
++ * rest next to the head once this app is gone (nr_bundle_gather).
++ * Returns 0 if nothing fits; *head == ksize and *rest_pa == 0 for one piece. */
++static int nanort_place(uint32_t ksize, uint32_t min_head, const struct xbot_region *rg, uint32_t nreg,
++                        uint32_t top_pa, uint32_t app_lo, uint32_t app_hi,
++                        uint32_t *stage, uint32_t *head, uint32_t *rest_pa)
++{
++    uint32_t img_end = NANORT_LO_PA;
++    for (uint32_t i = 0; i < nreg; i++) {
++        uint32_t end = rg[i].dst_pa + rg[i].copy_len + rg[i].zero_len;
++        if (rg[i].dst_pa < NANORT_HI_PA && end > img_end) img_end = end;
++    }
++    for (int pass = 0; pass < 2; pass++) {
++        uint32_t best = 0u, best_room = 0u, best_head = 0u, best_rest = 0u;
++        for (uint32_t cand = NANORT_LO_PA; cand + ksize <= NANORT_HI_PA && cand >= NANORT_LO_PA; cand += 0x00100000u) {
++            if (ranges_overlap(cand, ksize, top_pa, 0x4000u)) continue;
++            int clash = 0;
++            for (uint32_t i = 0; i < nreg && !clash; i++)
++                if (ranges_overlap(cand, ksize, rg[i].dst_pa, rg[i].copy_len + rg[i].zero_len))
++                    clash = 1;
++            if (clash) continue;
++            uint32_t h = ksize, rp = 0u;
++            if (ranges_overlap(cand, ksize, app_lo, app_hi - app_lo)) {
++                if (pass == 0 || cand >= app_lo) continue;
++                h = (app_lo - cand) & ~0xfffu;
++                if (h < min_head || h >= ksize) continue;
++                uint32_t rest = ksize - h;
++                for (uint32_t t = NANORT_LO_PA; t + rest <= NANORT_HI_PA && t >= NANORT_LO_PA; t += 0x00100000u) {
++                    if (ranges_overlap(t, rest, app_lo, app_hi - app_lo) ||
++                        ranges_overlap(t, rest, cand, h) ||
++                        ranges_overlap(t, rest, top_pa, 0x4000u)) continue;
++                    int c2 = 0;
++                    for (uint32_t i = 0; i < nreg && !c2; i++)
++                        if (ranges_overlap(t, rest, rg[i].dst_pa, rg[i].copy_len + rg[i].zero_len))
++                            c2 = 1;
++                    if (!c2) { rp = t; break; }
++                }
++                if (!rp) continue;
++            }
++            uint32_t below = (cand > img_end) ? cand - img_end : 0u;
++            uint32_t above = NANORT_HI_PA - (cand + ksize);
++            uint32_t room = (below > above) ? below : above;
++            if (best == 0u || room > best_room) {
++                best = cand; best_room = room; best_head = h; best_rest = rp;
++            }
++        }
++        if (best) {
++            *stage = best; *head = best_head; *rest_pa = best_rest;
++            return 1;
++        }
++    }
++    return 0;
++}
++
++extern void lv_app_main(void);
++
++/* ---- Linux: a read-only map of the iPod's data volume ----
++ * Linux has its own strictly read-only flash driver (n31/linux, mach-nano7
++ * nand.c in iOSOniPodNano). Like the iOS kernel it cannot walk the live
++ * translation tables, so before the handoff this writes the same N31N v1
++ * map as build_live_manifest(), but for the whole volume (FAT32 or HFS+)
++ * instead of one image file, with the good-bank map in its header. Nothing
++ * is written to the flash here; on any problem the map is left out
++ * (magic 0) and Linux starts without storage. Returns the number of runs,
++ * or a negative step number. */
++#define LINUX_MAP_MAX_RUNS  32000u   /* the Linux driver's limit */
++
++static int name_is(const char *n, const char *l)
++{
++    while (*n && *n == *l) { n++; l++; }
++    return *n == '\0' && *l == '\0';
++}
++
++/* linux.bin and rockbox.bin are both Linux bundles: both get the map */
++static int is_linux_name(const char *n)
++{
++    return name_is(n, LINUX_NAME) || name_is(n, ROCKBOX_NAME);
++}
++
++/* Version 3 ("compact") of the Linux map, used only when the volume has more
++ * runs than the v1 map holds (a well-used disk: every file copied in pieces
++ * breaks the flash runs): the same 48-byte header and good-bank map as v1,
++ * then 16 bytes (ftl_base, 3 reserved), then 8 bytes a run {vpn_start,
++ * count4k}. Runs follow each other from block 0 of the volume, so the block
++ * number and the FTL block of a run are implied. About 65,000 runs fit. */
++#define N31N_VER_LINUX3     3u
++#define LINUX_MAP3_HDR      (sizeof(struct n31_nand_manifest_hdr) + 16u)
++#define LINUX_MAP3_MAX_RUNS ((MANIFEST_MAX_BYTES - LINUX_MAP3_HDR) / 8u)
++
++/* Why Linux got no map ("N31E" record, left at MANIFEST_PHYS instead of a
++ * map; the Linux driver prints it and the home screen shows it). */
++#define N31E_MAGIC          0x4531334eu
++struct n31e_record {
++    uint32_t magic, version, step, detail;
++    uint32_t die_blocks, num_ces, dies_per_ce, num_banks;
++    uint32_t bm_stride, sects_per_page, page_bits, block_bits;
++    uint32_t row_addr_bytes, full_addr_bytes, ftl_base, disk_lba0;
++};
++
++static void linux_map_fail(const struct l2v_ctx *c, uint32_t step, uint32_t detail,
++                           uint32_t ftl_base)
++{
++    struct n31e_record *e = (struct n31e_record *)(uintptr_t)MANIFEST_PHYS;
++    e->version = 1u;
++    e->step = step;
++    e->detail = detail;
++    e->die_blocks = c->die_blocks;
++    e->num_ces = c->num_ces;
++    e->dies_per_ce = c->dies_per_ce;
++    e->num_banks = c->num_banks;
++    e->bm_stride = c->bm_stride;
++    e->sects_per_page = c->sects_per_page;
++    e->page_bits = c->page_bits;
++    e->block_bits = c->block_bits;
++    e->row_addr_bytes = c->row_addr_bytes;
++    e->full_addr_bytes = c->full_addr_bytes;
++    e->ftl_base = ftl_base;
++    e->disk_lba0 = s_disk_lba0;
++    e->magic = N31E_MAGIC;
++}
++
++/* The v3 map: walks the whole volume through the iPod software's tables. */
++static int linux_volume_map3(const struct l2v_ctx *c, uint32_t ftl_part_base, uint32_t nblk,
++                             uint32_t *out_runs, uint32_t want_pool)
++{
++    struct n31_nand_manifest_hdr *hdr = (struct n31_nand_manifest_hdr *)(uintptr_t)MANIFEST_PHYS;
++    uint32_t *x = (uint32_t *)(uintptr_t)(MANIFEST_PHYS + sizeof(*hdr));
++    uint32_t *r = (uint32_t *)(uintptr_t)(MANIFEST_PHYS + LINUX_MAP3_HDR);
++    uint32_t n = 0u, blk = 0u, test_vpn = 0u, test_blk = 0u, have_test = 0u;
++
++    while (blk < nblk) {
++        uint32_t vpn = 0u, run = 0u;
++        if (l2v_lookup(c, ftl_part_base + blk, &vpn, &run) != 0 || run == 0u) {
++            *out_runs = n;
++            return -1;
++        }
++        uint32_t take = (nblk - blk < run) ? nblk - blk : run;
++        int unm = vpn >= c->unmap_lo;
++        if (unm)
++            vpn = c->unmap_lo;
++        if (!unm && !have_test) {
++            test_vpn = vpn;
++            test_blk = blk;
++            have_test = 1u;
++        }
++        if (n > 0u) {
++            uint32_t pv = r[2u * (n - 1u)], pc = r[2u * (n - 1u) + 1u];
++            if ((unm && pv >= c->unmap_lo) || (!unm && pv < c->unmap_lo && pv + pc == vpn)) {
++                r[2u * (n - 1u) + 1u] = pc + take;
++                blk += take;
++                continue;
++            }
++        }
++        if (n >= LINUX_MAP3_MAX_RUNS) {
++            *out_runs = n;
++            return -2;
++        }
++        r[2u * n] = vpn;
++        r[2u * n + 1u] = take;
++        n++;
++        blk += take;
++    }
++    *out_runs = n;
++    if (!have_test)
++        return -3;
++    x[0] = ftl_part_base;
++    x[1] = x[2] = x[3] = 0u;
++    uint32_t mc = 0xffffffffu;
++    mc = crc32_update(mc, hdr->good_bank_bm, sizeof(hdr->good_bank_bm));
++    mc = crc32_update(mc, (const uint8_t *)x, 16u);
++    mc = crc32_update(mc, (const uint8_t *)r, n * 8u);
++    hdr->version          = N31N_VER_LINUX3;
++    hdr->total_sectors512 = nblk * 8u;
++    hdr->num_extents      = n;
++    hdr->vblk_pages       = c->vblk_pages;
++    hdr->sects_per_page   = c->sects_per_page;
++    hdr->die_blocks       = c->die_blocks;
++    hdr->unmapped_vpn     = c->unmap_lo;
++    hdr->crc32            = ~mc;
++    hdr->test_vpn         = test_vpn;
++    hdr->test_ftl_lba     = ftl_part_base + test_blk;
++    hdr->flags            = 1u;
++    if (want_pool) {    /* after the runs; nand.c checks its own CRC */
++        uint8_t *end = (uint8_t *)(r + 2u * n);
++        if (build_wpool(c, end, MANIFEST_MAX_BYTES - (uint32_t)((uintptr_t)end - MANIFEST_PHYS)))
++            hdr->flags |= 2u;
++    }
++    hdr->magic            = N31N_MAGIC;
++    return (int)n;
++}
++
++/* Returns the number of runs; on a problem a negative step, and an N31E
++ * record for Linux instead of the map:
++ *   1 first block of the volume unreadable   2 not FAT32 / HFS+ or bad size
++ *   3 tables could not be walked (detail: runs so far)
++ *   4 no mapped block at all                 5 too many runs even for v3
++ *   9 flash layout this Linux driver does not know (geometry in the record) */
++static int linux_volume_map(const struct l2v_ctx *c, uint32_t ftl_part_base, uint32_t want_pool)
++{
++    struct n31_nand_manifest_hdr *hdr = (struct n31_nand_manifest_hdr *)(uintptr_t)MANIFEST_PHYS;
++    struct n31_nand_extent *exts = (struct n31_nand_extent *)(uintptr_t)(MANIFEST_PHYS + sizeof(*hdr));
++    uint8_t *sec = (uint8_t *)(uintptr_t)TAKEOVER_SEC_BUF;
++    uint64_t vol_bytes = 0u;
++    uint32_t nexts = 0u;
++
++    hdr->magic = 0u;
++    if (ftl_read_4k(c, ftl_part_base, sec) != 0) {
++        linux_map_fail(c, 1u, 0u, ftl_part_base);
++        return -1;
++    }
++    if (sec[510] == 0x55u && sec[511] == 0xAAu && sec[82] == 'F' && sec[83] == 'A' &&
++        sec[84] == 'T' && sec[85] == '3' && sec[86] == '2') {
++        uint32_t bps = rd_le16(sec + 11), tot = rd_le16(sec + 19);
++        if (tot == 0u)
++            tot = rd_le32(sec + 32);
++        if (bps >= 512u && bps <= 4096u && (bps & (bps - 1u)) == 0u)
++            vol_bytes = (uint64_t)bps * tot;
++    } else if (rd_be16(sec + 1024) == 0x482bu || rd_be16(sec + 1024) == 0x4858u) {
++        uint32_t bsz = rd_be32(sec + 1024 + 0x28), tot = rd_be32(sec + 1024 + 0x2c);
++        if (bsz >= 512u && (bsz & (bsz - 1u)) == 0u)
++            vol_bytes = (uint64_t)bsz * tot;
++    }
++    if (vol_bytes < 4096u || vol_bytes / 4096u > 0x00800000u) { /* up to 32 GiB */
++        linux_map_fail(c, 2u, (uint32_t)(vol_bytes >> 12), ftl_part_base);
++        return -2;
++    }
++    struct hfs_fext whole = { 0u, (uint32_t)(vol_bytes / 4096u), 0u };
++    int tr = translate_fexts_append(c, ftl_part_base, 0u, &whole, 1u, exts,
++                                    LINUX_MAP_MAX_RUNS, &nexts);
++    if (tr == -2) {
++        /* more runs than the v1 map holds: the compact v3 map */
++        uint32_t runs = 0u;
++        int r3 = linux_volume_map3(c, ftl_part_base, (uint32_t)(vol_bytes / 4096u), &runs, want_pool);
++        if (r3 > 0)
++            return r3;
++        linux_map_fail(c, r3 == -2 ? 5u : r3 == -3 ? 4u : 3u, runs, ftl_part_base);
++        return r3 == -2 ? -5 : r3 == -3 ? -4 : -3;
++    }
++    if (tr != 0 || nexts == 0u) {
++        linux_map_fail(c, 3u, nexts, ftl_part_base);
++        return -3;
++    }
++    uint32_t ti = 0u;
++    while (ti < nexts && exts[ti].vpn_start >= c->unmap_lo)
++        ti++;
++    if (ti == nexts) {
++        linux_map_fail(c, 4u, nexts, ftl_part_base);
++        return -4;
++    }
++    uint32_t mc = 0xffffffffu;
++    mc = crc32_update(mc, hdr->good_bank_bm, sizeof(hdr->good_bank_bm));
++    mc = crc32_update(mc, (const uint8_t *)exts, nexts * sizeof(*exts));
++    hdr->version          = N31N_VER;
++    hdr->total_sectors512 = (uint32_t)(vol_bytes / 512u);
++    hdr->num_extents      = nexts;
++    hdr->vblk_pages       = c->vblk_pages;
++    hdr->sects_per_page   = c->sects_per_page;
++    hdr->die_blocks       = c->die_blocks;
++    hdr->unmapped_vpn     = c->unmap_lo;
++    hdr->crc32            = ~mc;
++    hdr->test_vpn         = exts[ti].vpn_start;
++    hdr->test_ftl_lba     = exts[ti].ftl_lba0;
++    hdr->flags            = 1u;     /* check every sector's FTL tag */
++    if (want_pool) {    /* after the runs; nand.c checks its own CRC */
++        uint8_t *end = (uint8_t *)(exts + nexts);
++        if (build_wpool(c, end, MANIFEST_MAX_BYTES - (uint32_t)((uintptr_t)end - MANIFEST_PHYS)))
++            hdr->flags |= 2u;
++    }
++    hdr->magic            = N31N_MAGIC;
++    return (int)nexts;
++}
++
++__attribute__((noinline, noreturn))
++static void nanort_stage(const struct l2v_ctx *l2v, const struct takeover_args *ta)
++{
++    /* 1. Private copy of the good-bank bitmap (MANIFEST_PHYS is unused in this
++     * mode, except by Linux, which gets the v1 map there: its header holds
++     * the bitmap, so the copy goes to the header's place for it). */
++    uint32_t bm_bytes = l2v->die_blocks * l2v->bm_stride;
++    if (bm_bytes == 0u || bm_bytes > MANIFEST_MAX_BYTES)
++        takeover_fail_diag(0xff6600u, 1u, bm_bytes, 0u, 0u);
++    int lnx_v1 = is_linux_name(ta->kern_name) &&
++                 l2v->die_blocks <= 1088u && l2v->num_ces == 2u && l2v->dies_per_ce == 2u &&
++                 l2v->num_banks == 4u && l2v->bm_stride == 1u && l2v->sects_per_page == 4u &&
++                 l2v->page_bits == 8u && l2v->block_bits == 11u && l2v->row_addr_bytes == 4u &&
++                 l2v->full_addr_bytes == 8u && l2v->ce_map[0] == 0u && l2v->ce_map[1] == 1u;
++    int lnx_other = is_linux_name(ta->kern_name) && !lnx_v1;
++    uint8_t *bm_dst = lnx_v1
++        ? ((struct n31_nand_manifest_hdr *)(uintptr_t)MANIFEST_PHYS)->good_bank_bm
++        : lnx_other ? (uint8_t *)(uintptr_t)(MANIFEST_PHYS + 0x1000u)  /* the N31E record goes first */
++        : (uint8_t *)(uintptr_t)MANIFEST_PHYS;
++    if (lnx_other && bm_bytes > MANIFEST_MAX_BYTES - 0x1000u)
++        takeover_fail_diag(0xff6600u, 1u, bm_bytes, 0u, 0u);
++    if (lnx_v1) {
++        ((struct n31_nand_manifest_hdr *)(uintptr_t)MANIFEST_PHYS)->magic = 0u;
++        zero_mem(bm_dst, 1088u);
++    }
++    copy_mem(bm_dst, l2v->bitmap, bm_bytes);
++    const uint8_t *bm = bm_dst;
++
++    /* 2. Find /iOS/nanort.bin and translate its extents (read-only) */
++    struct hfs_fext *kfexts = (struct hfs_fext *)(uintptr_t)TAKEOVER_FEXT_BUF;
++    struct n31_nand_extent *kexts = (struct n31_nand_extent *)(uintptr_t)TAKEOVER_KEXT_BUF;
++    uint32_t ftl_part_base = 0, nkf = 0, nke = 0;
++    uint64_t ksize64 = 0;
++    if (fs_find_file(l2v, "iOS", ta->kern_name, &ftl_part_base, &ksize64, kfexts, 1360u, &nkf) != 0 ||
++        ksize64 < 0x2000u || ksize64 > (uint64_t)(NANORT_HI_PA - NANORT_LO_PA))
++        takeover_fail_diag(0xff00ffu, s_diag_hfs_rc, s_disk_lba0, s_disk_scan_n,
++                           (uint32_t)ksize64); /* Magenta: file lookup fail / bad size */
++    if (translate_fexts_append(l2v, ftl_part_base, 0u, kfexts, nkf, kexts, 2048u, &nke) != 0 || nke == 0u)
++        takeover_fail(0xaa00ffu); /* Purple: L2V translate fail */
++    uint32_t ksize = (uint32_t)ksize64;
++    uint32_t unmap_lo = l2v->unmap_lo;
++    nblog_puts("N5 KEXTS ");
++    nblog_kv("ksize", ksize);
++    nblog_kv("nke", nke);
++    nblog_puts("\n");
++    nblog_commit_dram();
++    stage_mark(ta->logo_mode, 5u, 0x84cc16u, 0u, ta->devcolor, ta->light_bezel);
++
++    /* 2b. Linux: the read-only volume map, while the iPod software's
++     * translation tables are still in memory (the bundle may cover them) */
++    if (lnx_other) {
++        linux_map_fail(l2v, 9u, 0u, ftl_part_base);
++        nblog_puts("N5L VOLMAP geometry\n");
++        nblog_commit_dram();
++    }
++    if (lnx_v1) {
++        int runs = linux_volume_map(l2v, ftl_part_base, ta->save_tiles);
++        nblog_puts("N5L VOLMAP ");
++        nblog_kv("runs", (uint32_t)runs);
++        nblog_puts("\n");
++        nblog_commit_dram();
++    }
++
++    /* 3. Read the first 4 KiB (stub + XBOT header) into scratch and check it */
++    uint8_t *head = (uint8_t *)(uintptr_t)TAKEOVER_SEC_BUF;
++    {
++        uint32_t v0 = kexts[0].vpn_start;
++        if (ppn_read_vpn_4k(l2v, (v0 < unmap_lo) ? v0 : unmap_lo, bm, head, 4096u) != 0)
++            takeover_fail(0x00ffffu); /* Cyan: read fail */
++    }
++    {
++        uint32_t mm = wake_mismatch(head);
++        if (mm)
++            takeover_fail_diag(0x9ca3afu, 5u, s_disk_lba0, s_disk_scan_n, mm); /* Grey: not the file the iPod read */
++    }
++    const struct xbot_hdr *xh = (const struct xbot_hdr *)(uintptr_t)(head + 0x400u);
++    uint32_t nreg = xh->num_regions;
++    if (xh->magic != XBOT_MAGIC || nreg == 0u || nreg > 32u)
++        takeover_fail(0x0088ffu); /* Blue: not an XBOT bundle */
++    const struct xbot_region *rg = (const struct xbot_region *)(uintptr_t)(head + 0x400u + sizeof(struct xbot_hdr));
++    /* The stub copies with word stores while the MMU is off, where a bad
++     * address hangs instead of restarting: refuse anything odd here. */
++    uint32_t min_head = 0u;   /* everything the stub copies must be in the head */
++    for (uint32_t i = 0; i < nreg; i++) {
++        uint32_t end = rg[i].dst_pa + rg[i].copy_len + rg[i].zero_len;
++        if (((rg[i].dst_pa | rg[i].src_off | rg[i].copy_len | rg[i].zero_len) & 3u) ||
++            rg[i].dst_pa < NANORT_LO_PA || end > 0x0c000000u || end < rg[i].dst_pa ||
++            rg[i].src_off > ksize || rg[i].copy_len > ksize - rg[i].src_off)
++            takeover_fail(0x0088ffu);
++        if (rg[i].src_off + rg[i].copy_len > min_head) min_head = rg[i].src_off + rg[i].copy_len;
++    }
++    min_head = (min_head + 0xfffu) & ~0xfffu;
++    if (xh->entry_pa < NANORT_LO_PA || xh->entry_pa >= NANORT_HI_PA || (xh->entry_pa & 3u) ||
++        xh->top_pa < NANORT_HI_PA || xh->top_pa > 0x0c000000u - 0x4000u || (xh->top_pa & 0x3fffu))
++        takeover_fail(0x0088ffu);
++
++    /* 4. Choose where to put the bundle */
++    uint32_t syms[6] = {
++        (uint32_t)(uintptr_t)&lv_app_main, (uint32_t)(uintptr_t)&nanort_stage,
++        (uint32_t)(uintptr_t)&takeover_stage2, (uint32_t)(uintptr_t)s_wake_buf,
++        (uint32_t)(uintptr_t)s_svc_stub, (uint32_t)(uintptr_t)n31_apple_logo_flat,
++    };
++    uint32_t app_lo = 0xffffffffu, app_hi = 0u;
++    for (unsigned i = 0; i < 6u; i++) {
++        uint32_t a = syms[i] & ~1u;
++        if (a < app_lo) app_lo = a;
++        if (a > app_hi) app_hi = a;
++    }
++    app_lo = (app_lo > 0x00200000u) ? app_lo - 0x00200000u : 0u;
++    app_hi += 0x00200000u;
++
++    uint32_t stage_pa = 0u, head_len = 0u, rest_pa = 0u;
++    if (!nanort_place(ksize, min_head, rg, nreg, xh->top_pa, app_lo, app_hi, &stage_pa, &head_len, &rest_pa))
++        stage_pa = 0u;
++    nblog_puts("N6 PLACE ");
++    nblog_kv("app_lo", app_lo);
++    nblog_kv("app_hi", app_hi);
++    nblog_kv("stage", stage_pa);
++    nblog_kv("head", head_len);
++    nblog_kv("rest", rest_pa);
++    nblog_puts("\n");
++    nblog_commit_dram();
++    if (stage_pa == 0u)
++        takeover_fail_diag(0xff6600u, 2u, ksize, app_lo, app_hi); /* Orange: does not fit */
++    /* A big bundle may cover the boot log page; stop writing the log then. */
++    if (ranges_overlap(stage_pa, head_len, NBLOG_PA, 0x1000u) ||
++        (rest_pa && ranges_overlap(rest_pa, ksize - head_len, NBLOG_PA, 0x1000u)))
++        s_nblog_off = 1u;
++
++    /* 5. Stream the bundle from NAND (read-only) */
++    uint32_t written = 0u, next_mark = 0u;
++    for (uint32_t ei = 0; ei < nke && written < ksize; ei++) {
++        uint32_t base_vpn = kexts[ei].vpn_start;
++        for (uint32_t j = 0; j < kexts[ei].count4k && written < ksize; j++) {
++            uint32_t chunk = ksize - written;
++            if (chunk > 4096u) chunk = 4096u;
++            uint32_t vpn = (base_vpn < unmap_lo) ? (base_vpn + j) : unmap_lo;
++            /* the head goes to stage_pa, the rest (if any) to rest_pa;
++             * head_len is a 4 KiB multiple, so no chunk is cut in two */
++            uint32_t dst = (written < head_len) ? stage_pa + written : rest_pa + (written - head_len);
++            if (ppn_read_vpn_4k(l2v, vpn, bm, (uint8_t *)(uintptr_t)dst, chunk) != 0)
++                takeover_fail(0x00ffffu); /* Cyan: read fail */
++            written += chunk;
++            if (written >= next_mark) {
++                nanort_progress(written, ksize);
++                next_mark = written + 0x00100000u;
++            }
++        }
++    }
++    fmc_quiesce();
++    if (written != ksize)
++        takeover_fail(0x00ffffu);
++
++    /* 6. Check the header again in place and fill in the file table */
++    const struct xbot_hdr *sh = (const struct xbot_hdr *)(uintptr_t)(stage_pa + 0x400u);
++    const struct xbot_region *sr = (const struct xbot_region *)(uintptr_t)(stage_pa + 0x400u + sizeof(struct xbot_hdr));
++    if (sh->magic != XBOT_MAGIC || sh->num_regions != nreg)
++        takeover_fail(0x0088ffu);
++    volatile uint32_t *dir = NULL;
++    for (uint32_t i = 0; i < nreg; i++) {
++        if (sr[i].dst_pa == NANORT_NRFS_PA && sr[i].copy_len >= 32u &&
++            sr[i].src_off + sr[i].copy_len <= head_len && (sr[i].src_off & 3u) == 0u) {
++            volatile uint32_t *d = (volatile uint32_t *)(uintptr_t)(stage_pa + sr[i].src_off);
++            if (d[0] == NANORT_NRFS_MAGIC) dir = d;
++        }
++    }
++    if (!dir)
++        takeover_fail(0x0088ffu);
++    /* Check the whole bundle (CRC-32 written by pack.py, the table itself
++     * excluded) before any of it runs. */
++    {
++        uint32_t doff = dir[6], dsz = dir[7];
++        if (doff > ksize || dsz > ksize - doff || dsz < 32u || doff + dsz > head_len)
++            takeover_fail(0x0088ffu);
++        nanort_progress(0u, 1u);
++        uint32_t c = nanort_crc32((const uint8_t *)(uintptr_t)stage_pa, doff, 0u);
++        c = nanort_crc32((const uint8_t *)(uintptr_t)(stage_pa + doff + dsz), head_len - doff - dsz, c);
++        if (head_len < ksize)
++            c = nanort_crc32((const uint8_t *)(uintptr_t)rest_pa, ksize - head_len, c);
++        if (c != dir[5])
++            takeover_fail_diag(0xffff00u, 3u, c, dir[5], ksize); /* Yellow: bundle damaged */
++        nanort_progress(1u, 1u);
++    }
++    dir[2] = stage_pa;          /* bundle_start */
++    dir[3] = stage_pa + ksize;  /* bundle_end (once nanort has joined the pieces) */
++    if (head_len < ksize) {
++        /* two pieces: tell nanort through the last entry, ".nanort-split"
++         * (bundles from before this have none and are never split) */
++        uint32_t n = dir[1];
++        if (n == 0u || 32u + 64u * n > dir[7])
++            takeover_fail(0x0088ffu);
++        volatile uint32_t *e = dir + 8u + 16u * (n - 1u);
++        static const char want[] = ".nanort-split";
++        for (unsigned k = 0; k < sizeof(want); k++)
++            if (((volatile const char *)e)[k] != want[k])
++                takeover_fail_diag(0xff6600u, 4u, ksize, app_lo, app_hi); /* Orange: does not fit */
++        e[14] = head_len;       /* off: bytes in the head */
++        e[15] = rest_pa;        /* size: where the rest is */
++    }
++    /* 6b. Home tiles: what Linux starts, in the boot slot after the table
++     * (n7boot.h). The bundle is checked already and the table is outside
++     * its CRC, so nothing checked changes. */
++    if (ta->boot_target[0] && is_linux_name(ta->kern_name)) {
++        int r = n7boot_write(dir, ta->boot_target);
++        nblog_puts(r > 0 ? "N6B TARGET " : r == 0 ? "N6B NOSLOT " : "N6B TOOLONG ");
++        nblog_puts(ta->boot_target);
++        nblog_puts("\n");
++        nblog_commit_dram();
++    }
++    __asm__ volatile("dsb sy" ::: "memory");
++
++    n31_uboot_preinit();
++    nblog_puts("N7 JUMP ");
++    nblog_kv("stage", stage_pa);
++    nblog_kv("ksize", ksize);
++    nblog_puts("\n");
++    nblog_commit_dram(); /* skipped if the bundle covers the log page */
++    stage_mark(ta->logo_mode, 7u, 0xf8fafcu, 0u, ta->devcolor, ta->light_bezel);
++
++    ndelay_us(5000u);
++    __asm__ volatile("dsb sy" ::: "memory");
++    __asm__ volatile("isb sy" ::: "memory");
++    ((void (*)(void))(uintptr_t)stage_pa)();
++    __builtin_unreachable();
++}
++
+ __attribute__((noinline, noreturn))
+ static void takeover_stage2(const struct takeover_args *ta)
+ {
+@@ -2537,6 +3269,16 @@ static void takeover_stage2(const struct takeover_args *ta)
+     nblog_commit_dram();
+     stage_mark(ta->logo_mode, 3u, 0x14b8a6u, os_ver, ta->devcolor, ta->light_bezel);
+ 
++    find_disk_lba0(&l2v);
++    nblog_puts("S3D ");
++    nblog_kv("disk", s_disk_lba0);
++    nblog_kv("scan", s_disk_scan_n);
++    nblog_puts("\n");
++    nblog_commit_dram();
++
++    if (ta->mode == BOOT_MODE_NANORT)
++        nanort_stage(&l2v, ta);
++
+     /* 1. Build live manifest for rootfs image at 0x0be80000 */
+     s_diag_hfs_rc = 0u;
+     s_diag_dma_step = 0u;
+@@ -2576,7 +3318,8 @@ static void takeover_stage2(const struct takeover_args *ta)
+     if (krc != 0)
+         krc = fs_find_file(&l2v, ksub ? NULL : "iOS", ta->kern_name, &ftl_part_base, &ksize64, kfexts, 1360u, &nkf);
+     if (krc != 0 || ksize64 < 0x10000u || ksize64 > 14u * 1024u * 1024u)
+-        takeover_fail(0xff00ffu); /* Magenta: kernel file lookup fail */
++        takeover_fail_diag(0xff00ffu, s_diag_hfs_rc, s_disk_lba0, s_disk_scan_n,
++                           (uint32_t)ksize64); /* Magenta: kernel file lookup fail */
+     if (translate_fexts_append(&l2v, ftl_part_base, 0u, kfexts, nkf, kexts, 2048u, &nke) != 0 || nke == 0u)
+         takeover_fail(0xaa00ffu); /* Purple: kernel L2V translate fail */
+     nblog_puts("S5 KEXTS ");
+@@ -2614,6 +3357,11 @@ static void takeover_stage2(const struct takeover_args *ta)
+     struct xbot_hdr *xh = (struct xbot_hdr *)(uintptr_t)(stage_pa + 0x400u);
+     if (xh->magic != XBOT_MAGIC)
+         takeover_fail(0x0088ffu); /* Blue: invalid XBOT magic */
++    {
++        uint32_t mm = wake_mismatch((const uint8_t *)(uintptr_t)stage_pa);
++        if (mm)
++            takeover_fail_diag(0x9ca3afu, 6u, s_disk_lba0, s_disk_scan_n, mm); /* Grey: not the file the iPod read */
++    }
+     nblog_puts("S6 XBOT OK\n");
+     nblog_commit_dram();
+     stage_mark(ta->logo_mode, 6u, 0xfacc15u, os_ver, ta->devcolor, ta->light_bezel);
+@@ -2641,7 +3389,9 @@ __attribute__((used, noinline, noreturn))
+ static void takeover_on_priv_stack(void)
+ {
+     struct takeover_args ta;
++    ta.mode            = s_boot_mode;
+     ta.want_rw         = s_want_rw;
++    ta.save_tiles      = s_save_tiles;
+     ta.want_native     = s_want_native;
+     ta.logo_mode       = s_logo_mode;
+     ta.light_bezel     = s_light_bezel;
+@@ -2652,6 +3402,9 @@ static void takeover_on_priv_stack(void)
+         ta.img_name[i]  = s_img_name[i];
+         ta.kern_name[i] = s_kernel_name[i];
+     }
++    for (unsigned i = 0; i < sizeof(ta.boot_target); i++)
++        ta.boot_target[i] = s_boot_target[i];
++    ta.boot_target[sizeof(ta.boot_target) - 1u] = '\0';
+ 
+     cl_cpacr_clear_d32();
+     cl_dcache_flush_all();
+@@ -2672,7 +3425,6 @@ static void takeover(void)
+     );
+ }
+ 
+-static uint8_t s_wake_buf[4096] __attribute__((aligned(32)));
+ 
+ __attribute__((used, noinline))
+ static void execute_boot_svc(void)
+@@ -2707,6 +3459,9 @@ static char        s_kern_path[64];
+ static uint32_t    s_kern_size;
+ static uint32_t    s_free_sbs;
+ static char        s_autoboot_img[48]; /* filename from /iOS/.autoboot, or "" */
++static uint32_t    s_nanort_size;      /* size of /iOS/nanort.bin, 0 if absent */
++static uint32_t    s_linux_size;       /* size of /iOS/linux.bin, 0 if absent */
++static uint32_t    s_rockbox_size;     /* size of /iOS/rockbox.bin, 0 if absent */
+ 
+ /* Persistent settings (/iOS/settings.cfg) */
+ static uint8_t     s_pref_rw             = 1u;
+@@ -2722,6 +3477,13 @@ static uint32_t    s_accent_rgb;
+ static lv_obj_t *s_view_list;
+ static lv_obj_t *s_view_detail;
+ static lv_obj_t *s_view_settings;
++static lv_obj_t *s_view_nanort;
++static lv_obj_t *s_view_linux;
++static lv_obj_t *s_view_rockbox;
++static lv_obj_t *s_lnx_meta;
++static lv_obj_t *s_rbx_meta;
++static lv_obj_t *s_nrt_meta;
++static int       s_boot_nanort;     /* 1: nanort.bin, 2: linux.bin, 3: rockbox.bin */
+ 
+ static lv_obj_t *s_det_title;
+ static lv_obj_t *s_det_logo;
+@@ -2734,6 +3496,7 @@ static lv_obj_t *s_det_status;
+ 
+ static lv_obj_t *s_set_auto_val;
+ static lv_obj_t *s_set_sw_verbose;
++static lv_obj_t *s_set_sw_save;
+ static lv_obj_t *s_set_sw_bypass;
+ 
+ static uint32_t count_live_free_sbs(void)
+@@ -2789,6 +3552,9 @@ static void load_settings(void)
+                 s_pref_verbose = (buf[i + 2u] != '0') ? 1u : 0u;
+             if (buf[i] == 'b' && buf[i + 1u] == '=')
+                 s_pref_bypass_disable = (buf[i + 2u] != '0') ? 1u : 0u;
++            /* w=0: never write to flash (iOS changes stay in RAM, lost at shutdown) */
++            if (buf[i] == 'w' && buf[i + 1u] == '=')
++                s_pref_rw = (buf[i + 2u] != '0') ? 1u : 0u;
+         }
+     }
+     if (hb_fs_exists(AUTOBOOT_PATH)) {
+@@ -2809,6 +3575,8 @@ static void save_settings(void)
+     append_u32(buf, &k, sizeof(buf), s_pref_verbose);
+     append_str(buf, &k, sizeof(buf), "\nb=");
+     append_u32(buf, &k, sizeof(buf), s_pref_bypass_disable);
++    append_str(buf, &k, sizeof(buf), "\nw=");
++    append_u32(buf, &k, sizeof(buf), s_pref_rw);
+     append_str(buf, &k, sizeof(buf), "\n");
+     (void)hb_fs_write(SETTINGS_PATH, buf, (uint32_t)k);
+ }
+@@ -2937,6 +3705,9 @@ static void scan_installed_os(void)
+         s_kern_in_ios_dir = 0u;
+     }
+     s_free_sbs = count_live_free_sbs();
++    s_nanort_size = hb_fs_exists(NANORT_PATH) ? (uint32_t)hb_fs_size(NANORT_PATH) : 0u;
++    s_linux_size = hb_fs_exists(LINUX_PATH) ? (uint32_t)hb_fs_size(LINUX_PATH) : 0u;
++    s_rockbox_size = hb_fs_exists(ROCKBOX_PATH) ? (uint32_t)hb_fs_size(ROCKBOX_PATH) : 0u;
+ }
+ 
+ static void format_size_str(uint32_t mb, char *out, int cap)
+@@ -2961,6 +3732,7 @@ static void launch_selected_os(int idx, uint32_t logo_mode, int devcolor)
+     const ios_entry_t *e = &s_imgs[idx];
+     uint32_t grant_sbs = (s_free_sbs > RETAIL_RESERVE_SB) ? (s_free_sbs - RETAIL_RESERVE_SB) : 0u;
+ 
++    s_boot_mode      = BOOT_MODE_IOS;
+     s_want_rw        = (s_pref_rw && grant_sbs > 0u) ? 1u : 0u;
+     s_want_native    = s_pref_native ? 1u : 0u;
+     s_logo_mode      = logo_mode;
+@@ -2973,9 +3745,49 @@ static void launch_selected_os(int idx, uint32_t logo_mode, int devcolor)
+     char img_full[80];
+     build_full_path(img_full, sizeof(img_full), e->in_ios_dir, e->filename);
+     (void)hb_fs_read(img_full, s_wake_buf, sizeof(s_wake_buf));
+-    (void)hb_fs_read(s_kern_path, s_wake_buf, sizeof(s_wake_buf));
++    s_wake_len = hb_fs_read(s_kern_path, s_wake_buf, sizeof(s_wake_buf));
++
++    execute_boot_svc();
++}
+ 
++/* nanort, Linux, Rockbox: only ever started from their own rows (never
++ * Auto-Boot). kind: 1 nanort.bin, 2 linux.bin, 3 rockbox.bin */
++static void launch_nanort(int kind)
++{
++    const char *name = kind == 3 ? ROCKBOX_NAME : kind == 2 ? LINUX_NAME : NANORT_NAME;
++    const char *path = kind == 3 ? ROCKBOX_PATH : kind == 2 ? LINUX_PATH : NANORT_PATH;
++    uint32_t size = kind == 3 ? s_rockbox_size : kind == 2 ? s_linux_size : s_nanort_size;
++    if (size < 0x2000u)
++        return;
++    char saved_kern[48];
++    copy_cstr(saved_kern, sizeof(saved_kern), s_kernel_name);
++    uint32_t saved_kdir = s_kern_in_ios_dir;
++
++    s_boot_mode      = BOOT_MODE_NANORT;
++    s_want_rw        = 0u;              /* no iOS write pool in this mode */
++    s_save_tiles     = 0u;
++    if (kind == 2) {                    /* Linux: a pool only with iOS/save-tiles = "on" */
++        char sv[8];
++        uint32_t n = hb_fs_read(SAVE_TILES_PATH, sv, sizeof(sv));
++        s_save_tiles = (n >= 2u && sv[0] == 'o' && sv[1] == 'n') ? 1u : 0u;
++    }
++    s_want_native    = 1u;
++    s_logo_mode      = LOGO_MODE_VERBOSE;
++    s_light_bezel    = 0u;
++    s_devcolor       = -1;
++    s_img_in_ios_dir = 1u;
++    s_img_name[0]    = '\0';
++    copy_cstr(s_kernel_name, sizeof(s_kernel_name), name);
++    s_kern_in_ios_dir = 1u;
++
++    /* Wake the NAND path through RetailOS right before the SVC, as for iOS */
++    s_wake_len = hb_fs_read(path, s_wake_buf, sizeof(s_wake_buf));
+     execute_boot_svc();
++
++    /* only reached if the handoff did not happen */
++    s_boot_mode = BOOT_MODE_IOS;
++    copy_cstr(s_kernel_name, sizeof(s_kernel_name), saved_kern);
++    s_kern_in_ios_dir = saved_kdir;
+ }
+ 
+ /* ---- LVGL UI Helpers ---- */
+@@ -2984,6 +3796,9 @@ static void show_view(lv_obj_t *v)
+     if (s_view_list)     lv_obj_add_flag(s_view_list, LV_OBJ_FLAG_HIDDEN);
+     if (s_view_detail)   lv_obj_add_flag(s_view_detail, LV_OBJ_FLAG_HIDDEN);
+     if (s_view_settings) lv_obj_add_flag(s_view_settings, LV_OBJ_FLAG_HIDDEN);
++    if (s_view_nanort)   lv_obj_add_flag(s_view_nanort, LV_OBJ_FLAG_HIDDEN);
++    if (s_view_linux)    lv_obj_add_flag(s_view_linux, LV_OBJ_FLAG_HIDDEN);
++    if (s_view_rockbox)  lv_obj_add_flag(s_view_rockbox, LV_OBJ_FLAG_HIDDEN);
+     if (v) lv_obj_clear_flag(v, LV_OBJ_FLAG_HIDDEN);
+ }
+ 
+@@ -3007,6 +3822,68 @@ static void on_open_settings(lv_event_t *e)
+     show_view(s_view_settings);
+ }
+ 
++static void on_nanort_row_click(lv_event_t *e)
++{
++    (void)e;
++    if (s_boot_stage != 0 || s_nanort_size == 0u) return;
++    if (s_nrt_meta) {
++        char meta[48];
++        format_size_str((s_nanort_size + 1048575u) / 1048576u, meta, sizeof(meta));
++        lv_label_set_text(s_nrt_meta, meta);
++    }
++    show_view(s_view_nanort);
++}
++
++static void on_nanort_start_click(lv_event_t *e)
++{
++    (void)e;
++    if (s_boot_stage != 0 || s_nanort_size < 0x2000u) return;
++    s_boot_nanort = 1;
++    s_boot_stage = 1;
++}
++
++/* Linux: same handoff and checks as nanort, its own row, never Auto-Boot. */
++static void on_linux_row_click(lv_event_t *e)
++{
++    (void)e;
++    if (s_boot_stage != 0 || s_linux_size == 0u) return;
++    if (s_lnx_meta) {
++        char meta[48];
++        format_size_str((s_linux_size + 1048575u) / 1048576u, meta, sizeof(meta));
++        lv_label_set_text(s_lnx_meta, meta);
++    }
++    show_view(s_view_linux);
++}
++
++static void on_linux_start_click(lv_event_t *e)
++{
++    (void)e;
++    if (s_boot_stage != 0 || s_linux_size < 0x2000u) return;
++    s_boot_nanort = 2;
++    s_boot_stage = 1;
++}
++
++/* Rockbox: a Linux bundle too; same handoff, checks and map as Linux. */
++static void on_rockbox_row_click(lv_event_t *e)
++{
++    (void)e;
++    if (s_boot_stage != 0 || s_rockbox_size == 0u) return;
++    if (s_rbx_meta) {
++        char meta[48];
++        format_size_str((s_rockbox_size + 1048575u) / 1048576u, meta, sizeof(meta));
++        lv_label_set_text(s_rbx_meta, meta);
++    }
++    show_view(s_view_rockbox);
++}
++
++static void on_rockbox_start_click(lv_event_t *e)
++{
++    (void)e;
++    if (s_boot_stage != 0 || s_rockbox_size < 0x2000u) return;
++    s_boot_nanort = 3;
++    s_boot_stage = 1;
++}
++
+ static void on_os_row_click(lv_event_t *e)
+ {
+     if (s_boot_stage != 0) return;
+@@ -3035,6 +3912,7 @@ static void on_detail_boot_click(lv_event_t *e)
+         lv_obj_clear_flag(s_det_status, LV_OBJ_FLAG_HIDDEN);
+     }
+     s_boot_logo_override = s_pref_verbose ? LOGO_MODE_VERBOSE : LOGO_MODE_APPLE;
++    s_boot_nanort = 0;
+     s_boot_stage = 1;
+ }
+ 
+@@ -3058,7 +3936,7 @@ static void on_settings_clear_autoboot(lv_event_t *e)
+ static void on_settings_toggle(lv_event_t *e)
+ {
+     (void)e;
+-    s_pref_rw             = 1u;
++    s_pref_rw             = (s_set_sw_save && !lv_obj_has_state(s_set_sw_save, LV_STATE_CHECKED)) ? 0u : 1u;
+     s_pref_native         = 1u;
+     s_pref_verbose        = (s_set_sw_verbose && lv_obj_has_state(s_set_sw_verbose, LV_STATE_CHECKED)) ? 1u : 0u;
+     s_pref_bypass_disable = (s_set_sw_bypass  && lv_obj_has_state(s_set_sw_bypass,  LV_STATE_CHECKED)) ? 1u : 0u;
+@@ -3184,6 +4062,12 @@ static void refresh_list_view(void)
+         lv_obj_set_style_text_font(msg, &lv_font_montserrat_14, 0);
+         lv_obj_set_style_text_align(msg, LV_TEXT_ALIGN_CENTER, 0);
+         lv_obj_align(msg, LV_ALIGN_CENTER, 0, 24);
++        if (s_nanort_size)
++            make_table_row(s_list_scroll, NULL, "nanort", NULL, true, on_nanort_row_click, NULL);
++        if (IOS_LINUX_ROW && s_linux_size)
++            make_table_row(s_list_scroll, NULL, "Linux", NULL, true, on_linux_row_click, NULL);
++        if (s_rockbox_size)
++            make_table_row(s_list_scroll, NULL, "Rockbox", NULL, true, on_rockbox_row_click, NULL);
+         return;
+     }
+ 
+@@ -3202,6 +4086,12 @@ static void refresh_list_view(void)
+     lv_obj_set_style_radius(sep, 0, 0);
+     lv_obj_clear_flag(sep, LV_OBJ_FLAG_SCROLLABLE);
+ 
++    if (s_nanort_size)
++        make_table_row(s_list_scroll, NULL, "nanort", NULL, true, on_nanort_row_click, NULL);
++    if (IOS_LINUX_ROW && s_linux_size)
++        make_table_row(s_list_scroll, NULL, "Linux", NULL, true, on_linux_row_click, NULL);
++    if (s_rockbox_size)
++        make_table_row(s_list_scroll, NULL, "Rockbox", NULL, true, on_rockbox_row_click, NULL);
+     make_table_row(s_list_scroll, NULL, "Boot Settings", NULL, true, on_open_settings, NULL);
+ }
+ 
+@@ -3277,6 +4167,10 @@ static void refresh_settings_view(void)
+         if (s_pref_bypass_disable) lv_obj_add_state(s_set_sw_bypass, LV_STATE_CHECKED);
+         else lv_obj_clear_state(s_set_sw_bypass, LV_STATE_CHECKED);
+     }
++    if (s_set_sw_save) {
++        if (s_pref_rw) lv_obj_add_state(s_set_sw_save, LV_STATE_CHECKED);
++        else lv_obj_clear_state(s_set_sw_save, LV_STATE_CHECKED);
++    }
+ }
+ 
+ static lv_obj_t *make_view_container(lv_obj_t *scr)
+@@ -3321,13 +4215,230 @@ static lv_obj_t *make_switch_row(lv_obj_t *parent, int y, const char *label,
+     return sw;
+ }
+ 
++/* The page behind the nanort, Linux and Rockbox rows: text, size, Start button. */
++static lv_obj_t *make_runtime_view(lv_obj_t *scr, const char *title, const char *text,
++                                   const char *button, lv_event_cb_t cb, lv_obj_t **meta)
++{
++    lv_obj_t *v = make_view_container(scr);
++    make_header(v, title, true, on_back_to_list, NULL);
++    lv_obj_t *nt = lv_label_create(v);
++    lv_label_set_text(nt, text);
++    lv_obj_set_style_text_color(nt, lv_color_hex(0xc9d1d9), 0);
++    lv_obj_set_style_text_font(nt, &lv_font_montserrat_14, 0);
++    lv_obj_set_style_text_align(nt, LV_TEXT_ALIGN_CENTER, 0);
++    lv_obj_align(nt, LV_ALIGN_TOP_MID, 0, 62);
++    *meta = lv_label_create(v);
++    lv_label_set_text(*meta, "");
++    lv_obj_set_style_text_color(*meta, lv_color_hex(0x8b949e), 0);
++    lv_obj_set_style_text_font(*meta, &lv_font_montserrat_14, 0);
++    lv_obj_align(*meta, LV_ALIGN_BOTTOM_MID, 0, -86);
++    lv_obj_t *nb = lv_button_create(v);
++    lv_obj_set_size(nb, 212, 54);
++    lv_obj_align(nb, LV_ALIGN_BOTTOM_MID, 0, -18);
++    lv_obj_set_style_bg_color(nb, lv_color_hex(0x238636), 0);
++    lv_obj_set_style_radius(nb, 14, 0);
++    lv_obj_add_event_cb(nb, cb, LV_EVENT_CLICKED, NULL);
++    lv_obj_t *nbl = lv_label_create(nb);
++    lv_label_set_text(nbl, button);
++    lv_obj_set_style_text_color(nbl, lv_color_hex(0xffffff), 0);
++    lv_obj_set_style_text_font(nbl, &lv_font_montserrat_20, 0);
++    lv_obj_center(nbl);
++    return v;
++}
++
+ static void on_frame(void)
+ {
+     if (s_boot_stage == 1) {
+         s_boot_stage = 2;
+     } else if (s_boot_stage == 2) {
+         s_boot_stage = 3;
+-        launch_selected_os(s_sel_idx, s_boot_logo_override, hb_devcolor_get());
++        if (s_boot_nanort)
++            launch_nanort(s_boot_nanort);
++        else
++            launch_selected_os(s_sel_idx, s_boot_logo_override, hb_devcolor_get());
++    }
++}
++
++/* ---- Home tiles: Android, Sailfish, webOS, Chat and Linux (BOOT_TARGET set) ----
++ * Each is its own app on the Home Screen and starts /iOS/linux.bin straight
++ * into its OS: no iOS list, no Linux home. Sailfish, Chat (the chatbot, full
++ * screen) and Linux start at once.
++ * Android lists the images in /Android (android-1.6.sqfs, android-2.2.sqfs,
++ * ...) and starts the one tapped, or the only one at once. What to start
++ * goes to Linux in memory (n7boot.h); nothing is written to the iPod. */
++static char      s_and_file[MAX_ANDROID_IMGS][40];
++static char      s_and_label[MAX_ANDROID_IMGS][28];
++static int       s_num_and;
++static lv_obj_t *s_tile_msg;
++
++static char lower_c(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 'a' - 'A') : c; }
++
++/* android.sqfs or android-<version>.sqfs, any case */
++static int is_android_img(const char *fn, int *len)
++{
++    static const char pre[] = "android", suf[] = ".sqfs";
++    int n = 0;
++    while (fn[n]) n++;
++    *len = n;
++    if (n < 12 || fn[0] == '.') return 0;
++    for (int i = 0; i < 7; i++)
++        if (lower_c(fn[i]) != pre[i]) return 0;
++    for (int i = 0; i < 5; i++)
++        if (lower_c(fn[n - 5 + i]) != suf[i]) return 0;
++    return fn[7] == '.' || (fn[7] == '-' && n > 13);
++}
++
++static int name_before(const char *a, const char *b)
++{
++    for (int i = 0;; i++) {
++        char ca = lower_c(a[i]), cb = lower_c(b[i]);
++        if (ca != cb) return ca < cb;
++        if (!ca) return 0;
++    }
++}
++
++static void scan_android_imgs(void)
++{
++    s_num_and = 0;
++    hb_dir_t d;
++    if (!hb_fs_dir_open(&d, ANDROID_DIR, false))
++        return;
++    char fn[64];
++    bool is_dir = false;
++    while (hb_fs_dir_next(&d, fn, sizeof(fn), &is_dir) && s_num_and < MAX_ANDROID_IMGS) {
++        int n;
++        if (is_dir || !is_android_img(fn, &n) || n >= (int)sizeof(s_and_file[0]))
++            continue;
++        int at = s_num_and++;               /* sorted by name: 1.6, 2.2, 2.3, 4.0 */
++        while (at > 0 && name_before(fn, s_and_file[at - 1])) {
++            copy_cstr(s_and_file[at], sizeof(s_and_file[0]), s_and_file[at - 1]);
++            at--;
++        }
++        copy_cstr(s_and_file[at], sizeof(s_and_file[0]), fn);
++    }
++    hb_fs_dir_close(&d);
++    for (int i = 0; i < s_num_and; i++) {
++        const char *fn = s_and_file[i];
++        int n = 0, k = 0;
++        while (fn[n]) n++;
++        append_str(s_and_label[i], &k, (int)sizeof(s_and_label[0]), "Android");
++        if (fn[7] == '-') {                 /* "android-2.3.sqfs" -> "Android 2.3" */
++            append_str(s_and_label[i], &k, (int)sizeof(s_and_label[0]), " ");
++            for (int j = 8; j < n - 5 && k < (int)sizeof(s_and_label[0]) - 1; j++)
++                s_and_label[i][k++] = fn[j];
++            s_and_label[i][k] = '\0';
++        }
++    }
++}
++
++static void tile_message(const char *text)
++{
++    if (s_tile_msg) lv_label_set_text(s_tile_msg, text);
++}
++
++/* os: "linux", "android", "sailfish", "webos" or "chat"; img: a file in /Android or NULL */
++static void tile_start(const char *os, const char *img, const char *label)
++{
++    if (s_boot_stage != 0) return;
++    int k = 0;
++    zero_mem(s_boot_target, sizeof(s_boot_target));
++    append_str(s_boot_target, &k, (int)sizeof(s_boot_target), os);
++    if (img) {
++        append_str(s_boot_target, &k, (int)sizeof(s_boot_target), " Android/");
++        append_str(s_boot_target, &k, (int)sizeof(s_boot_target), img);
++    }
++    char m[48];
++    int j = 0;
++    append_str(m, &j, (int)sizeof(m), "Starting ");
++    append_str(m, &j, (int)sizeof(m), label);
++    tile_message(m);
++    s_boot_nanort = 2;
++    s_boot_stage = 1;                       /* tile_on_frame: after this frame is drawn */
++}
++
++static void on_android_img_click(lv_event_t *e)
++{
++    int i = (int)(intptr_t)lv_event_get_user_data(e);
++    if (i >= 0 && i < s_num_and)
++        tile_start("android", s_and_file[i], s_and_label[i]);
++}
++
++static void tile_on_frame(void)
++{
++    if (s_boot_stage == 1) {
++        s_boot_stage = 2;
++    } else if (s_boot_stage == 2) {
++        s_boot_stage = 3;
++        launch_nanort(2);
++        /* only reached if the handoff did not happen */
++        s_boot_stage = 0;
++        tile_message("Could not start Linux.\nRestart the iPod and try again.");
++    }
++}
++
++static void tile_main(void)
++{
++    const char t = BOOT_TARGET[0];
++    s_accent_rgb = hb_devcolor_tint();
++    if (s_accent_rgb == 0u) s_accent_rgb = 0x38bdf8u;
++    s_boot_stage = 0;
++
++    lv_obj_t *scr = lv_screen_active();
++    lv_obj_set_style_bg_color(scr, lv_color_hex(0x0d1117), 0);
++    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
++    s_view_list = make_view_container(scr);
++    make_header(s_view_list, t == 'a' ? "Android" : t == 's' ? "Sailfish" : t == 'w' ? "webOS" : t == 'c' ? "Chat" : "Linux",
++                false, NULL, NULL);
++    s_list_scroll = lv_obj_create(s_view_list);
++    lv_obj_set_size(s_list_scroll, 240, 432 - 44);
++    lv_obj_align(s_list_scroll, LV_ALIGN_BOTTOM_MID, 0, 0);
++    lv_obj_set_style_bg_opa(s_list_scroll, LV_OPA_TRANSP, 0);
++    lv_obj_set_style_border_width(s_list_scroll, 0, 0);
++    lv_obj_set_style_pad_all(s_list_scroll, 0, 0);
++    lv_obj_set_style_pad_row(s_list_scroll, 0, 0);
++    lv_obj_set_flex_flow(s_list_scroll, LV_FLEX_FLOW_COLUMN);
++    lv_obj_set_scroll_dir(s_list_scroll, LV_DIR_VER);
++
++    if (t == 'a' && s_linux_size >= 0x2000u) {
++        scan_android_imgs();
++        for (int i = 0; i < s_num_and; i++)
++            make_table_row(s_list_scroll, NULL, s_and_label[i], NULL, true,
++                           on_android_img_click, (void *)(intptr_t)i);
++    }
++    s_tile_msg = lv_label_create(s_list_scroll);
++    lv_obj_set_width(s_tile_msg, 240);
++    lv_obj_set_style_pad_all(s_tile_msg, 16, 0);
++    lv_label_set_long_mode(s_tile_msg, LV_LABEL_LONG_WRAP);
++    lv_obj_set_style_text_color(s_tile_msg, lv_color_hex(0x8b949e), 0);
++    lv_obj_set_style_text_font(s_tile_msg, &lv_font_montserrat_14, 0);
++    lv_obj_set_style_text_align(s_tile_msg, LV_TEXT_ALIGN_CENTER, 0);
++    lv_label_set_text(s_tile_msg, "");
++    show_view(s_view_list);
++    hb_lv_set_frame_cb(tile_on_frame);
++
++    if (s_linux_size < 0x2000u) {
++        tile_message("linux.bin is missing.\nCopy it into the iOS folder\non the iPod.");
++    } else if (t == 'a') {
++        if (s_num_and == 0)
++            tile_message("No Android image.\nCopy android-1.6.sqfs into\nthe Android folder on the iPod.");
++        else if (s_num_and == 1)
++            tile_start("android", s_and_file[0], s_and_label[0]);
++        else
++            tile_message("Hold Home 2 s to\ncome back from Android.");
++    } else if (t == 's') {
++        if (hb_fs_exists(SAILFISH_IMG))
++            tile_start("sailfish", NULL, "Sailfish");
++        else
++            tile_message("No Sailfish image.\nCopy sailfish.sqfs into\nthe Sailfish folder on the iPod.");
++    } else if (t == 'w') {
++        if (hb_fs_exists(WEBOS_IMG))
++            tile_start("webos", NULL, "webOS");
++        else
++            tile_message("No webOS image.\nCopy the webOS kit\nonto the iPod.");
++    } else if (t == 'c') {
++        tile_start("chat", NULL, "Chat");
++    } else {
++        tile_start("linux", NULL, "Linux");
+     }
+ }
+ 
+@@ -3337,6 +4448,14 @@ HB_APP_ENTRY(payload_entry)
+     load_settings();
+     scan_installed_os();
+ 
++    /* Separate Home tiles (Android.nanoapp, Sailfish.nanoapp, webOS.nanoapp, Chat.nanoapp,
++     * Linux.nanoapp): built with -DBOOT_TARGET="android" (sailfish, webos, chat, linux). Their own
++     * screen, never the iOS list. The iOS app has an empty BOOT_TARGET. */
++    if (BOOT_TARGET[0]) {
++        tile_main();
++        return;
++    }
++
+     /* 1. Cohesive Pre-Desktop Auto-Boot (triggered by silver_resident BEFORE RetailOS
+      *    paints the Home Screen!). Keeps the nano's exact device-color boot background
+      *    with crisp Apple logo until iOS SpringBoard takes over. */
+@@ -3471,6 +4590,37 @@ HB_APP_ENTRY(payload_entry)
+     lv_obj_set_style_text_align(sh, LV_TEXT_ALIGN_CENTER, 0);
+     lv_obj_align(sh, LV_ALIGN_TOP_MID, 0, 250);
+ 
++    /* Off = read-only boot (n31_nand_rw=0, no N31W pool): iOS never erases or
++     * programs NAND; its changes live in a RAM overlay and vanish at shutdown. */
++    s_set_sw_save = make_switch_row(s_view_settings, 300, "Save Changes to iPod", on_settings_toggle, NULL);
++    lv_obj_t *wh = lv_label_create(s_view_settings);
++    lv_label_set_text(wh, "Off: nothing is written to flash.\niOS changes are lost at shutdown.");
++    lv_obj_set_style_text_color(wh, lv_color_hex(0x8b949e), 0);
++    lv_obj_set_style_text_font(wh, &lv_font_montserrat_14, 0);
++    lv_obj_set_style_text_align(wh, LV_TEXT_ALIGN_CENTER, 0);
++    lv_obj_align(wh, LV_ALIGN_TOP_MID, 0, 356);
++
++    /* ---- View 4: nanort ---- */
++    s_view_nanort = make_runtime_view(scr, "nanort",
++                          "Runs one app with the\nwhole iPod memory,\ninstead of iOS.\n\n"
++                          "Nothing is written to\nthe iPod's storage.\n\n"
++                          "To come back: hold Home\nfor 2 seconds, or hold\nHome and Power.",
++                          "Start nanort", on_nanort_start_click, &s_nrt_meta);
++
++    /* ---- View 5: Linux ---- */
++    s_view_linux = make_runtime_view(scr, "Linux",
++                          "Starts Linux instead of\niOS (a test: a shell on\nthe screen and touch).\n\n"
++                          "It can read the iPod's\nfiles but never write.\n\n"
++                          "To come back: hold Home\nfor 2 seconds, or hold\nHome and Power.",
++                          "Start Linux", on_linux_start_click, &s_lnx_meta);
++
++    /* ---- View 6: Rockbox ---- */
++    s_view_rockbox = make_runtime_view(scr, "Rockbox",
++                          "Starts Rockbox (music\nplayer) instead of iOS.\n\n"
++                          "It plays the iPod's files\nbut never writes; its\nsettings stay in memory.\n\n"
++                          "To come back: hold Power,\nor hold Home for 2 s.",
++                          "Start Rockbox", on_rockbox_start_click, &s_rbx_meta);
++
+     refresh_list_view();
+     show_view(s_view_list);
+ 
+diff --git a/apps/ios/n7boot.h b/apps/ios/n7boot.h
+new file mode 100644
+index 0000000..bb8a87c
+--- /dev/null
++++ b/apps/ios/n7boot.h
+@@ -0,0 +1,49 @@
++/*
++ * n7boot.h: how the Linux, Android and Sailfish Home tiles tell Linux what
++ * to start, in memory and never in a file on the iPod.
++ *
++ * A Linux bundle (iOSOniPodNano n31/linux/pack_linux.py) ends its NRFS file
++ * table with a boot slot of N7BOOT_SLOT bytes that starts with N7BOOT_TAG.
++ * After nanort_stage() has checked the bundle (the table is outside the
++ * CRC-32), n7boot_write() puts "<os> [image]" after the tag; Linux's shim
++ * copies the slot into the device tree, where PID 1 reads it
++ * (n31/linux/android/tile/init). An older linux.bin has no slot: nothing is
++ * written and Linux shows its home screen, as before.
++ *
++ * Header-only and free of the SDK, so tools/test_n7boot.c runs this exact
++ * code on the Mac.
++ */
++#ifndef N7BOOT_H
++#define N7BOOT_H
++
++#include <stdint.h>
++
++#define N7BOOT_TAG      "N7BOOT:"
++#define N7BOOT_TAG_LEN  7u
++#define N7BOOT_SLOT     96u                             /* tag included */
++#define N7BOOT_MAX      (N7BOOT_SLOT - N7BOOT_TAG_LEN)  /* target + its NUL */
++
++/* table: the bundle's NRFS table in memory (word 1 = entries, word 7 = its
++ * size in bytes). Returns 1 if the target was written, 0 if the bundle has
++ * no boot slot, -1 if the target is too long (nothing written then). */
++static int n7boot_write(volatile uint32_t *table, const char *target)
++{
++    uint32_t n = table[1], size = table[7];
++    if (n == 0u || n > 64u || size != 32u + 64u * n + N7BOOT_SLOT)
++        return 0;
++    volatile char *slot = (volatile char *)(table + 8u + 16u * n);
++    for (uint32_t i = 0; i < N7BOOT_TAG_LEN; i++)
++        if (slot[i] != N7BOOT_TAG[i])
++            return 0;
++    uint32_t len = 0;
++    while (target[len]) {
++        if (len + 1u >= N7BOOT_MAX)
++            return -1;
++        len++;
++    }
++    for (uint32_t i = 0; i < N7BOOT_MAX; i++)
++        slot[N7BOOT_TAG_LEN + i] = i < len ? target[i] : '\0';
++    return 1;
++}
++
++#endif
+diff --git a/apps/linux/Info.plist b/apps/linux/Info.plist
+new file mode 100644
+index 0000000..d9114e8
+--- /dev/null
++++ b/apps/linux/Info.plist
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<plist version="1.0">
++<dict>
++	<key>CFBundleIdentifier</key>	<string>org.nanoapps.linux</string>
++	<key>CFBundleName</key>		<string>Linux</string>
++	<key>CFBundleExecutable</key>	<string>linux</string>
++	<key>HBAppKind</key>			<integer>1</integer>
++	<key>HBIconGlyph</key>		<string>terminal</string>
++	<key>HBIconColor</key>		<string>#e0a21a</string>
++</dict>
++</plist>
+diff --git a/apps/linux/Makefile b/apps/linux/Makefile
+new file mode 100644
+index 0000000..6166810
+--- /dev/null
++++ b/apps/linux/Makefile
+@@ -0,0 +1,5 @@
++APP_NAME     := linux
++SRCS         := ../ios/ios.c ../ios/ios_logos.c
++LV_SURFACE   := 1
++EXTRA_CFLAGS += -mno-unaligned-access -I../ios -DBOOT_TARGET=\"linux\"
++include ../../sdk/hb_app.mk
+diff --git a/apps/sailfish/Info.plist b/apps/sailfish/Info.plist
+new file mode 100644
+index 0000000..454d433
+--- /dev/null
++++ b/apps/sailfish/Info.plist
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<plist version="1.0">
++<dict>
++	<key>CFBundleIdentifier</key>	<string>org.nanoapps.sailfish</string>
++	<key>CFBundleName</key>		<string>Sailfish</string>
++	<key>CFBundleExecutable</key>	<string>sailfish</string>
++	<key>HBAppKind</key>			<integer>1</integer>
++	<key>HBIconGlyph</key>		<string>fish</string>
++	<key>HBIconColor</key>		<string>#2a6fb8</string>
++</dict>
++</plist>
+diff --git a/apps/sailfish/Makefile b/apps/sailfish/Makefile
+new file mode 100644
+index 0000000..44f512d
+--- /dev/null
++++ b/apps/sailfish/Makefile
+@@ -0,0 +1,5 @@
++APP_NAME     := sailfish
++SRCS         := ../ios/ios.c ../ios/ios_logos.c
++LV_SURFACE   := 1
++EXTRA_CFLAGS += -mno-unaligned-access -I../ios -DBOOT_TARGET=\"sailfish\"
++include ../../sdk/hb_app.mk
+diff --git a/apps/webos/Info.plist b/apps/webos/Info.plist
+new file mode 100644
+index 0000000..770eeb0
+--- /dev/null
++++ b/apps/webos/Info.plist
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<plist version="1.0">
++<dict>
++	<key>CFBundleIdentifier</key>	<string>org.nanoapps.webos</string>
++	<key>CFBundleName</key>		<string>webOS</string>
++	<key>CFBundleExecutable</key>	<string>webos</string>
++	<key>HBAppKind</key>			<integer>1</integer>
++	<key>HBIconGlyph</key>		<string>layer-group</string>
++	<key>HBIconColor</key>		<string>#c2410c</string>
++</dict>
++</plist>
+diff --git a/apps/webos/Makefile b/apps/webos/Makefile
+new file mode 100644
+index 0000000..b8bd8a5
+--- /dev/null
++++ b/apps/webos/Makefile
+@@ -0,0 +1,5 @@
++APP_NAME     := webos
++SRCS         := ../ios/ios.c ../ios/ios_logos.c
++LV_SURFACE   := 1
++EXTRA_CFLAGS += -mno-unaligned-access -I../ios -DBOOT_TARGET=\"webos\"
++include ../../sdk/hb_app.mk
+diff --git a/tools/ios_disk_start/extract.py b/tools/ios_disk_start/extract.py
+new file mode 100644
+index 0000000..6fd918f
+--- /dev/null
++++ b/tools/ios_disk_start/extract.py
+@@ -0,0 +1,20 @@
++import re,sys
++s=open(sys.argv[1]).read()
++def fn(name):
++    m=re.search(r'^(static[^\n;{]*\b'+re.escape(name)+r'\s*\([^{;]*\)\s*\{)',s,re.M)
++    assert m,name
++    i=m.end(); d=1
++    while d:
++        if s[i]=='{': d+=1
++        elif s[i]=='}': d-=1
++        i+=1
++    return s[m.start():i]+'\n'
++def blk(start,end):
++    a=s.index(start); b=s.index(end,a); return s[a:b]
++out=[]
++out.append(blk('struct hfs_fext {','#define WPOOL') if False else '')
++for st in ['struct hfs_fext {','struct hfs_raw_ext {']:
++    a=s.index(st); b=s.index('};',a)+2; out.append(s[a:b]+'\n')
++for f in ['rd_be16','rd_be32','rd_be64','rd_le16','rd_le32','zero_mem','copy_mem','cstr_eq_ci','hfs_read_fork_bytes','utf16be_eq_ascii_ci','hfs_catalog_lookup','hfs_find_file','fat32_match_83','fat32_dir_lookup','fat32_find_file','fat32_bpb_ok','disk_start_ok','find_disk_lba0','wake_mismatch','fs_find_file']:
++    out.append(fn(f))
++open(sys.argv[2],'w').write(''.join(out))
+diff --git a/tools/ios_disk_start/harness.c b/tools/ios_disk_start/harness.c
+new file mode 100644
+index 0000000..266e0b3
+--- /dev/null
++++ b/tools/ios_disk_start/harness.c
+@@ -0,0 +1,51 @@
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++struct l2v_ctx { int dummy; };
++static uint8_t g_sec[4096], g_node[16384];
++#define TAKEOVER_SEC_BUF  ((uintptr_t)g_sec)
++#define TAKEOVER_NODE_BUF ((uintptr_t)g_node)
++#define FTL_DISK_LBA0 0x0000c040u
++#define DISK_SCAN_LO  0x00001040u
++static uint32_t s_disk_lba0 = FTL_DISK_LBA0, s_disk_scan_n, s_wake_len, s_diag_hfs_rc;
++static uint8_t s_wake_buf[4096];
++/* FTL space: firmware bytes from 0x40 up to g_disk0, then the disk image */
++static FILE *g_fw, *g_disk; static uint32_t g_disk0, g_disk_blocks, g_reads;
++static int ftl_read_4k(const struct l2v_ctx *c, uint32_t lba, uint8_t *dst)
++{
++    (void)c; g_reads++;
++    memset(dst, 0, 4096);
++    if (lba >= g_disk0 && lba < g_disk0 + g_disk_blocks) {
++        fseeko(g_disk, (off_t)(lba - g_disk0) * 4096, SEEK_SET); fread(dst, 1, 4096, g_disk);
++    } else if (g_fw && lba >= 0x40 && lba < g_disk0) {
++        fseeko(g_fw, (off_t)(lba - 0x40) * 4096, SEEK_SET); fread(dst, 1, 4096, g_fw);
++    }
++    return 0;
++}
++#include "extracted.inc"
++int main(int argc, char **argv)
++{
++    /* args: disk.img disk0_hex fw.bin|- file subdir expect_disk0_hex [wake_file] */
++    g_disk = fopen(argv[1], "rb"); fseeko(g_disk, 0, SEEK_END);
++    g_disk_blocks = (uint32_t)(ftello(g_disk) / 4096);
++    g_disk0 = strtoul(argv[2], 0, 16);
++    g_fw = strcmp(argv[3], "-") ? fopen(argv[3], "rb") : NULL;
++    struct l2v_ctx c;
++    find_disk_lba0(&c);
++    uint32_t base = 0, nf = 0; uint64_t sz = 0;
++    static struct hfs_fext fx[1360];
++    int rc = fs_find_file(&c, argv[5][0] ? argv[5] : NULL, argv[4], &base, &sz, fx, 1360, &nf);
++    uint32_t mm = 0;
++    if (argc > 7 && rc == 0) {
++        FILE *w = fopen(argv[7], "rb"); s_wake_len = fread(s_wake_buf, 1, 4096, w); fclose(w);
++        uint8_t got[4096];
++        ftl_read_4k(&c, base + fx[0].part_lba4k, got);
++        mm = wake_mismatch(got);
++    }
++    uint32_t want = strtoul(argv[6], 0, 16);
++    printf("disk0=0x%05x scan=%u reads=%u lookup rc=%d diag=0x%08x size=%llu extents=%u wake_mismatch=%u -> %s\n",
++           s_disk_lba0, s_disk_scan_n, g_reads, rc, s_diag_hfs_rc, (unsigned long long)sz, nf, mm,
++           (s_disk_lba0 == want && (want == 0 || 1)) ? "disk0 as expected" : "DISK0 WRONG");
++    return 0;
++}
+diff --git a/tools/ios_disk_start/run.sh b/tools/ios_disk_start/run.sh
+new file mode 100755
+index 0000000..265536e
+--- /dev/null
++++ b/tools/ios_disk_start/run.sh
+@@ -0,0 +1,32 @@
++#!/bin/sh
++# Host test of the iOS app's disk-start search (apps/ios/ios.c find_disk_lba0)
++# with the real functions, a FAT32 disk built with mtools and an FTL space where
++# the disk starts at 0xc040 (Apple restore) or 0xb86b (wInd3x restore --full,
++# firmware partition = the 193,114,112-byte firmware). Optional $1: a
++# Firmware.MSE to put below the disk (else random bytes).
++set -e
++here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
++t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; cd "$t"
++python3 "$here/extract.py" "$repo/apps/ios/ios.c" extracted.inc
++cp "$here/harness.c" . && cc -O1 -Wall -Wno-unused-function -o harness harness.c
++fw=${1:-fw.bin}; [ -n "$1" ] || head -c 193114112 /dev/urandom > fw.bin
++truncate -s 400M part.img && mformat -i part.img -F -M 4096 -c 1 -v IPOD ::
++head -c 6000000 /dev/urandom > linux.bin; head -c 3000000 /dev/urandom > nanort.bin
++mmd -i part.img ::/iOS && mcopy -i part.img linux.bin nanort.bin ::/iOS/
++python3 - <<'P'
++import struct
++part=bytearray(open('part.img','rb').read()); part[32:36]=struct.pack('<I',len(part)//4096)
++mbr=bytearray(4096); mbr[446:462]=bytes([0,0,0,0,0x0c,0,0,0])+struct.pack('<II',64,len(part)//4096); mbr[510:512]=b'\x55\xaa'
++open('disk.img','wb').write(bytes(mbr)+bytes(4096*63)+bytes(part)); open('part.img','wb').write(bytes(part))
++P
++truncate -s 64M blank.img
++fail=0
++check() { out=$(./harness "$@"); echo "$out"; case "$out" in *"$want"*) ;; *) fail=1; echo "  ^ FAIL (wanted: $want)";; esac; }
++want="disk0=0x0c040 scan=0 "; check disk.img c040 "$fw" linux.bin iOS c040 linux.bin
++want="disk0=0x0b86b scan=2005 "; check disk.img b86b "$fw" linux.bin iOS b86b linux.bin
++want="disk0=0x0b86b scan=2005 "; check disk.img b86b "$fw" nanort.bin iOS b86b nanort.bin
++want="wake_mismatch=1 "; check disk.img b86b "$fw" linux.bin iOS b86b nanort.bin
++want="lookup rc=-2 diag=0x00020002"; check blank.img b86b "$fw" linux.bin iOS c040
++want="disk0=0x0c040 scan=0 "; check part.img c040 "$fw" linux.bin iOS c040 linux.bin
++want="disk0=0x0c040 scan=45056 "; check part.img b86b "$fw" linux.bin iOS c040
++[ $fail = 0 ] && echo DISK_START_TEST_OK || { echo DISK_START_TEST_FAILED; exit 1; }
+diff --git a/tools/test_n7boot.c b/tools/test_n7boot.c
+new file mode 100644
+index 0000000..8c59630
+--- /dev/null
++++ b/tools/test_n7boot.c
+@@ -0,0 +1,83 @@
++/*
++ * Host test of apps/ios/n7boot.h, the Home tiles' boot slot writer, on the
++ * same table layout pack_linux.py (iOSOniPodNano n31/linux) makes: a 32-byte
++ * NRFS header, 64-byte entries, then the 96-byte slot ("N7BOOT:" + zeros).
++ *
++ *   cc -Wall -Wextra -Werror -o /tmp/test_n7boot tools/test_n7boot.c && /tmp/test_n7boot
++ */
++#include <stdio.h>
++#include <string.h>
++#include "../apps/ios/n7boot.h"
++
++static int failures;
++
++#define CHECK(cond, what) do { if (!(cond)) { printf("FAIL %s\n", what); failures++; } \
++                               else printf("ok   %s\n", what); } while (0)
++
++/* a table with n entries, with or without the slot */
++static void make_table(uint32_t *t, uint32_t n, int with_slot)
++{
++    memset(t, 0, 1024);
++    t[0] = 0x5346524eu;
++    t[1] = n;
++    t[7] = 32u + 64u * n + (with_slot ? N7BOOT_SLOT : 0u);
++    memcpy((char *)t + 32 + 64 * (n - 1), ".nanort-split", 14);
++    if (with_slot)
++        memcpy((char *)t + 32 + 64 * n, N7BOOT_TAG, N7BOOT_TAG_LEN);
++}
++
++static const char *slot_of(uint32_t *t) { return (const char *)t + 32 + 64 * t[1]; }
++
++int main(void)
++{
++    uint32_t t[256];
++
++    make_table(t, 1, 1);
++    CHECK(n7boot_write(t, "android Android/android-2.3.sqfs") == 1, "writes into the slot");
++    CHECK(strcmp(slot_of(t), "N7BOOT:android Android/android-2.3.sqfs") == 0, "slot holds tag + target");
++    CHECK(memcmp((char *)t + 32, ".nanort-split", 14) == 0, "split entry untouched");
++
++    /* a shorter target after a longer one leaves no tail behind */
++    CHECK(n7boot_write(t, "linux") == 1, "rewrite");
++    CHECK(strcmp(slot_of(t), "N7BOOT:linux") == 0, "shorter target, no leftovers");
++    int clean = 1;
++    for (uint32_t i = N7BOOT_TAG_LEN + 5; i < N7BOOT_SLOT; i++)
++        if (slot_of(t)[i]) clean = 0;
++    CHECK(clean, "rest of the slot is zero");
++
++    /* longest that fits: N7BOOT_MAX - 1 characters */
++    char longest[N7BOOT_MAX];
++    memset(longest, 'x', sizeof longest);
++    longest[N7BOOT_MAX - 1] = 0;
++    CHECK(n7boot_write(t, longest) == 1, "longest target fits");
++    CHECK(slot_of(t)[N7BOOT_SLOT - 1] == 0, "slot stays NUL-terminated");
++
++    char too_long[N7BOOT_MAX + 1];
++    memset(too_long, 'y', sizeof too_long);
++    too_long[N7BOOT_MAX] = 0;
++    make_table(t, 1, 1);
++    CHECK(n7boot_write(t, too_long) == -1, "too long refused");
++    CHECK(strcmp(slot_of(t), "N7BOOT:") == 0, "nothing written when refused");
++
++    make_table(t, 1, 0);
++    uint32_t before[256];
++    memcpy(before, t, sizeof before);
++    CHECK(n7boot_write(t, "android") == 0, "older linux.bin (no slot): nothing written");
++    CHECK(memcmp(before, t, sizeof before) == 0, "older table unchanged");
++
++    make_table(t, 1, 1);
++    ((char *)t)[32 + 64] = 'X';             /* slot without the tag */
++    memcpy(before, t, sizeof before);
++    CHECK(n7boot_write(t, "android") == 0, "wrong tag: nothing written");
++    CHECK(memcmp(before, t, sizeof before) == 0, "table unchanged");
++
++    make_table(t, 2, 1);                    /* two entries: slot after both */
++    CHECK(n7boot_write(t, "sailfish") == 1, "slot after two entries");
++    CHECK(strcmp((const char *)t + 32 + 128, "N7BOOT:sailfish") == 0, "found at 32 + 64 * 2");
++
++    t[1] = 0;
++    CHECK(n7boot_write(t, "linux") == 0, "no entries: refused");
++
++    printf("%s: %d failure(s)\n", failures ? "FAILED" : "PASSED", failures);
++    return failures != 0;
++}
