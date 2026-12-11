@@ -107,6 +107,8 @@ to change it.
 
 ## Sailfish OS
 
+![Sailfish OS on the iPod nano: home, Calculator and System settings](docs/banners/sailfish-os.png)
+
 <p>
   <img src="docs/screens/sailfish-lock.png" width="130" alt="Sailfish OS lock screen with the Origami ambience">
   <img src="docs/screens/sailfish-home.png" width="130" alt="Sailfish OS home with the app grid">
