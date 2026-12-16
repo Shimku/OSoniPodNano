@@ -7,8 +7,8 @@
 World's smallest Android device? It weighs 31 grams and has 64 MB of RAM
 and a 240 x 432 screen. OSoniPodNano turns it into a tiny computer: seven versions of Android,
 from 1.6 Donut to 5.0 Lollipop, Mozilla's Firefox OS, Jolla's Sailfish OS, Palm's webOS,
-postmarketOS (Nura), Terry A. Davis's TempleOS and a Linux shell. How elegant! Hold Home for
-2 seconds and you're back to your music on the usual iPod OS.
+postmarketOS (Nura), TempleOS and a Linux shell. How elegant! Hold Home for 2 seconds and
+you're back to your music on the usual iPod OS.
 
 Contributions are welcome! See [Contributing](#contributing) and join the
 [iOS and NanoApps Discord](https://discord.gg/Er3KJwaCMg). For games and apps that run on the
