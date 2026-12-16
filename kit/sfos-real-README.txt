@@ -1,5 +1,9 @@
-OSoniPodNano: Sailfish OS (sfos-real-extra-18)
+OSoniPodNano: Sailfish OS (sfos-real-extra-21)
 ==============================================
+
+sfos-real-extra-21 since sfos-real-extra-18: the same image, wallpaper
+and scripts; it goes with os-tiles-22's linux.bin (the copy checks for
+it).
 
 Builds Jolla's Sailfish OS 1.1.6.27 (2015) on your computer (a Mac or
 Linux) and copies it to the iPod, where the Sailfish tile starts it:
@@ -30,11 +34,11 @@ image).
 
 1. TOOLS (once)
 
-    cd ~/nano7-tests/sfos-real-extra-18
+    cd ~/nano7-tests/sfos-real-extra-21
     sh mac/make-sfos-real-image.sh --tools         (ends with SFOS_REAL_TOOLS_OK)
 
-It uses the mksquashfs that android-images-16's --build-tools made (or an
-earlier android-images kit's next to this one), or run
+It uses the mksquashfs that the android-images kit's --build-tools made
+(android-images-18's, or an earlier one's next to this one), or run
 sh mac/make-sfos-real-image.sh --build-tools, or install squashfs-tools 4.6
 or later (Homebrew: brew install squashfs; Linux: your package manager).
 

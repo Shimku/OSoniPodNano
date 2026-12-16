@@ -1,0 +1,12 @@
+# /etc/inittab (postmarketOS on the iPod nano: Alpine's, with the user
+# logged in on tty1 and one more console on tty2)
+
+::sysinit:/sbin/openrc sysinit
+::sysinit:/sbin/openrc boot
+::wait:/sbin/openrc default
+
+tty1::respawn:/usr/libexec/nano7/tty1
+tty2::respawn:/sbin/getty 38400 tty2
+
+::ctrlaltdel:/sbin/reboot
+::shutdown:/sbin/openrc shutdown

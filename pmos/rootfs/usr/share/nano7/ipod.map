@@ -1,0 +1,7 @@
+# The iPod's buttons on postmarketOS's console (loadkeys; kernel key codes
+# from linux/input-event-codes.h, kernel/arch/arm/mach-nano7/buttons.c).
+# Home is the kernel's (held 2 s: back to the iPod); Power hides the
+# keyboard (nano7-power).
+keycode 164 = Return
+keycode 115 = Prior
+keycode 114 = Next

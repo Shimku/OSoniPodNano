@@ -1,9 +1,14 @@
-OSoniPodNano: Android images (android-images-16)
+OSoniPodNano: Android images (android-images-18)
 ===============================================
 
 Builds Android 1.6, 2.2, 2.3, 4.0, 4.2.2, 4.4 and 5.0 on your computer (a
 Mac or Linux) and copies them to the iPod's Android folder, where the
-Android tile lists them. Copy os-tiles-19 first.
+Android tile lists them. Copy os-tiles-22 first.
+
+android-images-18 since android-images-16: the same scripts and images,
+for os-tiles-22 (16 named os-tiles-19 and said so). With an earlier
+android-images kit's images already made next to this folder, nothing
+needs making again: the copy step and android-gpu.sh use those.
 
 No Google file is in this folder. make-android-images.sh downloads each
 system image from dl.google.com, checks it against the SHA-1 Google
@@ -14,7 +19,7 @@ already have are used if their SHA-1 matches: it looks in ~/nano7-tests,
 
 1. TOOLS (once)
 
-    cd ~/nano7-tests/android-images-16
+    cd ~/nano7-tests/android-images-18
     sh mac/make-android-images.sh --tools          (ends with ANDROID_TOOLS_OK)
 
 If it says something is missing or too old: sh mac/make-android-images.sh
@@ -58,7 +63,7 @@ and 5.0 leaves it out (memory).
     sh eject-ipod.sh                               (or Finder, or your file manager)
 
 Each image it replaces is saved on your computer first, in
-~/nano7-tests/ipod-originals/android-images-16/. Images it didn't build and
+~/nano7-tests/ipod-originals/android-images-18/. Images it didn't build and
 your own apps are left alone. To take it off again:
 
     sh copy-android-images.sh --undo
@@ -120,7 +125,7 @@ WHAT'S CHANGED FROM GOOGLE'S IMAGES
   stay off until you open them.
 - Smoother in use: the images read flash in smaller pieces (4 KB
   read-ahead, 8 KB blocks) and fewer apps stay in the background (4.4:
-  none; the others: the one you just left; with os-tiles-19's linux.bin),
+  none; the others: the one you just left; with os-tiles-19's linux.bin and later),
   so less program code has to be read again while you use them.
 - 4.x: no window animations (at the nano's frame rate they only stutter);
   Settings, Developer options puts them back until the next start.

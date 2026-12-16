@@ -34,3 +34,32 @@ static const struct sf_known fs_known[] = {
 	{ SF_F_GLASS2_1, 0x535923c27e3600ebull },	/* Silica: glass in an app's window (no opacity) */
 	{ SF_F_RAMP, 0xca478f4f0fd26415ull },	/* Silica: opacity ramp */
 };
+
+/* Firefox OS 1.0's (Gecko 18) layer and GL helper shaders, from its libxul.so (12 Dec);
+ * the BGRA ones as RGBA (gl.c keeps Gecko's pictures in their own order) */
+static const struct sf_known vs_gecko[] = {
+	{ SF_V_TEX, 0x6c073112f58d7ecfull },	/* copy, position as given (GL helper) */
+	{ SF_V_TEX, 0xd3ac277bac759e93ull },	/* copy, position as given (GL helper) */
+	{ SF_V_GECKO, 0x17c8304e3d8ec226ull },	/* a layer (sLayerMaskVS) */
+	{ SF_V_GECKO, 0x4122da02eaf5a3ecull },	/* a layer (sLayerMask3DVS) */
+	{ SF_V_GECKO, 0x3c52af4ba3df7965ull },	/* a layer (sLayerVS) */
+	{ SF_V_TEX, 0x525b0c99213d4d43ull },	/* copy, position as given (sCopyVS) */
+	{ SF_V_BLIT, 0xe3dc10a6fbe16b58ull },	/* GL helper blit */
+};
+static const struct sf_known fs_gecko[] = {
+	{ SF_F_TEX, 0xfcc6f90f037929d4ull },	/* GL helper copy */
+	{ SF_F_TEX, 0x38bbe29726bd466cull },	/* GL helper copy */
+	{ SF_F_TEX_RGB_OP, 0x4459d5335164ff97ull },	/* sRGBXTextureLayerMaskFS, mask not drawn */
+	{ SF_F_TEX_RGB_OP, 0x98cf35a354f2d5daull },	/* sRGBXTextureLayerFS */
+	{ SF_F_TEX_OP, 0xdf20cdfa9d9b557eull },	/* sBGRATextureLayerMaskFS, mask not drawn */
+	{ SF_F_TEX_RGB_OP, 0x7b025c19d6867b97ull },	/* sBGRXTextureLayerMaskFS, mask not drawn */
+	{ SF_F_TEX, 0xb733b8747a2abd8eull },	/* sCopy2DFS */
+	{ SF_F_UCOLOR, 0xfced7cbf3aabb694ull },	/* sSolidColorLayerFS */
+	{ SF_F_TEX_OP, 0xd97b25f6e7cb10c8ull },	/* sRGBATextureLayerMask3DFS, mask not drawn */
+	{ SF_F_TEX_OP, 0x12b6a432c2561fd1ull },	/* sRGBATextureLayerFS */
+	{ SF_F_UCOLOR, 0xdf0416d023c24321ull },	/* sSolidColorLayerMaskFS, mask not drawn */
+	{ SF_F_TEX_OP, 0xab4fab5e15f157c1ull },	/* sBGRATextureLayerFS */
+	{ SF_F_TEX_RGB_OP, 0xc8974c5e52080b9aull },	/* sBGRXTextureLayerFS */
+	{ SF_F_TEX_OP, 0xc9b0ef7c75c9da54ull },	/* sRGBATextureLayerMaskFS, mask not drawn */
+	{ SF_F_TEX, 0x15ac59481deba4a0ull },	/* GL helper copy */
+};

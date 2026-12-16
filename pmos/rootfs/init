@@ -1,0 +1,64 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Stage 2 of postmarketOS on the iPod nano 7G. Stage 1 (the linux.bin's
+# android-boot) has put this image under a RAM layer, turned zram swap on
+# and switched to it. From here postmarketOS's own init (busybox init and
+# OpenRC, /etc/inittab) does the rest; this only does what postmarketOS's
+# initramfs would have done before it.
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+# progress lines: the kernel log (the iPod's USB log reads it whatever the
+# console level) and the serial console (NanoEmu's log)
+say() { echo "pmos: $*" > /dev/kmsg; echo "pmos: $*" > /dev/hvc0 2>/dev/null; }
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+# the kernel's lines stay off the console (they are in dmesg and logbookd)
+echo 1 > /proc/sys/kernel/printk
+# the framebuffer console back: stage 1 detaches it for every image (it
+# would draw over Android), but postmarketOS's console is its screen
+for v in /sys/class/vtconsole/vtcon*; do
+    grep -q "frame buffer" "$v/name" 2>/dev/null && echo 1 > "$v/bind"
+done
+# Which look: Sxmo (the image has it: tinydm starts it) unless stage 1
+# passed "console" (an empty file console next to the image on the iPod),
+# or the console with buffyboard
+UI=console
+[ -x /usr/bin/tinydm-run-session ] && UI=sxmo
+[ "$(cat /etc/nano-ui 2>/dev/null)" = console ] && UI=console
+if [ "$UI" = console ]; then
+    # sideways, as TempleOS (Home on the right): the keys twice as wide
+    # (buffyboard's service turns the console just before buffyboard starts:
+    # turned here, something during the start turns it back); the keyboard
+    # 55% of the screen's height (our buffyboard: at half of 240 its keys
+    # were shorter than its letters) with small margins (48 dpi), and the
+    # console in kbd's 8 x 9 font: 11 lines above the keys, fastfetch's
+    # whole first screen (its 9-line logo, the hint, the prompt)
+    printf 'BUFFYBOARD_ROTATE=1\nBUFFYBOARD_KEYBOARD_PERCENT=55\nBUFFYBOARD_DPI=48\nBUFFYBOARD_CONSOLEFONT=default8x9\n' > /etc/conf.d/buffyboard
+    if [ -e /etc/runlevels/default/tinydm ]; then
+        rm -f /etc/runlevels/default/tinydm
+        ln -sf /etc/init.d/buffyboard /etc/runlevels/default/buffyboard
+        cp /usr/share/nano7/inittab-console /etc/inittab
+    fi
+    # Play is Enter, Volume + and - page up and down
+    loadkeys /usr/share/nano7/ipod.map < /dev/tty1 > /dev/null 2>&1
+fi
+say "look: $UI"
+# tty1 (the user's) in front and empty, now: a console switched or reset
+# later clears the screen's margins too, where buffyboard has its keys
+chvt 1 2>/dev/null
+printf '\033[H\033[2J' > /dev/tty1 2>/dev/null
+say "stage 2 at $(cut -d' ' -f1 /proc/uptime) s, $(grep MemAvailable /proc/meminfo | tr -s ' ')"
+# the time zone: the iPod's iOS/timezone, which stage 1 passes on as
+# /etc/nano-timezone: a name tzdata has, else UTC (the clock itself is UTC:
+# the kernel sets it from the iPod's)
+z=UTC
+if [ -f /etc/nano-timezone ]; then
+    read -r t < /etc/nano-timezone
+    case "$t" in
+        ""|*..*|/*|*[!A-Za-z0-9_+/-]*) ;;
+        *) [ -f "/usr/share/zoneinfo/$t" ] && z=$t ;;
+    esac
+fi
+ln -sf "/usr/share/zoneinfo/$z" /etc/localtime && echo "$z" > /etc/timezone
+say "time zone $z, $(date '+%H:%M %Z')"
+exec /sbin/init

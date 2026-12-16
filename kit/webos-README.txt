@@ -15,6 +15,9 @@ and Sailfish (it ran at 342 MHz). In the emulator (NanoEmu, 64 MB like the
 iPod): the dock, the launcher with its apps, Memos, the card view, Phone
 and the lock screen work.
 
+webos-7 since webos-5: the same files; it goes with os-tiles-22's
+linux.bin (the copy checks for it).
+
 Everything here runs the same on a Mac and on Linux (POSIX sh and
 python3; the commands below with "sh").
 

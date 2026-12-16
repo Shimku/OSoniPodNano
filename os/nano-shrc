@@ -15,6 +15,11 @@ if [ -f /mnt/ipod/webOS/webos.sh ]; then
     webos() { sh /mnt/ipod/webOS/webos.sh "$@"; }
     echo "webOS 1.4.5: webos"
 fi
+# TempleOS, when the TempleOS kit has put it on the iPod: type templeos
+if [ -f /mnt/ipod/TempleOS/templeos.sh ]; then
+    templeos() { sh /mnt/ipod/TempleOS/templeos.sh "$@"; }
+    echo "TempleOS 5.03: templeos"
+fi
 # The saving test (iOS/savetest.bin, a kernel with the save driver): what
 # its self-test said. The release kernel has no save driver, so no lines.
 dmesg 2>/dev/null | grep -o 'write pool: [0-9]* free superblocks\|no write pool in the map\|write pool damaged\|saving off: [a-z0-9 ]*\|refusing to erase band [0-9]*\|self-test [A-Z]*: band [0-9]*' | sed 's/^/Save test: /'

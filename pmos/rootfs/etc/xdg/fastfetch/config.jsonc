@@ -1,0 +1,17 @@
+// fastfetch on the iPod nano: the screen has 40 columns, so the small
+// logo and short lines beside it
+{
+  "logo": { "type": "small", "padding": { "left": 0, "right": 1 } },
+  "display": { "separator": " ", "size": { "ndigits": 0 } },
+  "modules": [
+    "title",
+    "separator",
+    { "type": "os", "key": "OS", "format": "{name} {version}" },
+    { "type": "kernel", "key": "Linux", "format": "{release}" },
+    { "type": "uptime", "key": "Up" },
+    { "type": "packages", "key": "Pkgs" },
+    { "type": "shell", "key": "Shell", "format": "{pretty-name}" },
+    { "type": "memory", "key": "Mem", "format": "{used}/{total}" },
+    { "type": "swap", "key": "Swap", "format": "{used}/{total}" }
+  ]
+}

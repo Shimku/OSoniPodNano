@@ -1,0 +1,18 @@
+diff --git a/buffyboard/main.c b/buffyboard/main.c
+index 8785a70..e9de157 100644
+--- a/buffyboard/main.c
++++ b/buffyboard/main.c
+@@ -247,7 +247,12 @@ int main(int argc, char *argv[]) {
+ 
+     const int32_t hor_res = lv_display_get_horizontal_resolution(disp);
+     const int32_t ver_res = lv_display_get_vertical_resolution(disp);
+-    const int32_t keyboard_height = ver_res > hor_res ? ver_res / 3 : ver_res / 2;
++    /* iPod nano (OSoniPodNano): BUFFYBOARD_KEYBOARD_PERCENT, the keyboard's share of
++     * the screen's height (on a 240 x 432 screen half of it gives too short keys) */
++    const char *kb_pct_env = getenv("BUFFYBOARD_KEYBOARD_PERCENT");
++    const int kb_pct = kb_pct_env ? atoi(kb_pct_env) : 0;
++    const int32_t keyboard_height = (kb_pct >= 20 && kb_pct <= 80) ? ver_res * kb_pct / 100 :
++        (ver_res > hor_res ? ver_res / 3 : ver_res / 2);
+     const int32_t tty_height = ver_res - keyboard_height;
+ 
+     switch (cli_opts.rotation) {

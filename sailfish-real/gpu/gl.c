@@ -19,7 +19,7 @@ pthread_mutex_t sf_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 #else
 pthread_mutex_t sf_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;	/* host tests (macOS) */
 #endif
-static __thread struct sf_ctx *t_cur;
+static SF_TLS struct sf_ctx *t_cur;
 
 struct sf_ctx *sf_cur(void)
 {
@@ -111,15 +111,40 @@ static struct sf_shader *shader_get(GLuint name)
 #define API(ret, name, args) SF_EXPORT ret name args
 
 /* ---- targets and scenes ---- */
+/* An FBO larger than the GPU's targets (the screen): Gecko's intermediate
+ * surfaces while a layer zooms (an app opening, 480 x 864) or a little past
+ * the edge (248 x 446). Drawn smaller, to fit; its texture keeps its GL size
+ * (sampled 0..1 as before), only softer. Sailfish's wide FBOs are Qt's glyph
+ * caches, copied from the CPU (blit_src): they stay refused. */
+static float fbo_scale(int w, int h)
+{
+#ifdef SF_GECKO
+	float sx = (float)SF_SW / (float)w, sy = (float)SF_SH / (float)h;
+
+	if (w > 0 && h > 0 && (w > SF_SW || h > SF_SH))
+		return sx < sy ? sx : sy;
+#else
+	(void)w;
+	(void)h;
+#endif
+	return 1;
+}
+
 static int fbo_target_ready(struct sf_fbo *f)
 {
 	struct sf_tex *t = sf_tex_get(f->color_tex);
 	struct sf_rb *rb = tget(&g_rb, f->color_rb);
 	int w = t ? t->w : rb ? rb->w : 0, h = t ? t->h : rb ? rb->h : 0;
+	float s = fbo_scale(w, h);
 	uint32_t stride;
 
+	if (s < 1) {
+		w = (int)((float)w * s + 0.999f);
+		h = (int)((float)h * s + 0.999f);
+	}
 	if (w <= 0 || h <= 0 || w > SF_SW || h > SF_SH)
 		return -1;
+	f->scale = s;
 	stride = (uint32_t)((w + 15) & ~15) * 4u;
 	if (f->target.bo && f->w == w && f->h == h)
 		return 0;
@@ -156,14 +181,21 @@ static void flush_fbo(struct sf_ctx *c)
 	f = sf_fbo_get(c->scene_target);
 	if (!f || fbo_target_ready(f)) {
 		static int said;
+		struct sf_tex *ct = f ? sf_tex_get(f->color_tex) : NULL;
 
-		if (!said++)
-			sf_log("a framebuffer object the GPU cannot draw into (larger than the screen?)");
+		if (said++ < 5)
+			sf_log("a framebuffer object the GPU cannot draw into (%u: %s, texture %u %dx%d, renderbuffer %u)",
+			       c->scene_target, f ? "there" : "deleted", f ? f->color_tex : 0, ct ? ct->w : 0, ct ? ct->h : 0,
+			       f ? f->color_rb : 0);
 		sf_scene_begin();
+		sf_scene_scale(fbo_scale(c->sw, c->sh));
 		return;
 	}
 	{
 		int r = sf_scene_run(f->target.bo, (uint32_t)((f->w + 15) & ~15) * 4u, 0xe, f->w, f->h);
+
+		/* a new scene: still this FBO's until another target is bound */
+		sf_scene_scale(f->scale);
 
 		if (sf_trace_on() && f->target.map) {
 			int x, y, nz = 0;
@@ -290,6 +322,7 @@ API(void, glBindFramebuffer, (GLenum target, GLuint fb))
 			c->sw = t ? t->w : rb ? rb->w : 1;
 			c->sh = t ? t->h : rb ? rb->h : 1;
 			c->window = 0;
+			sf_scene_scale(fbo_scale(c->sw, c->sh));
 		} else {
 			c->scene_target = 0;
 			sf_scene_restore();
@@ -307,7 +340,14 @@ static int px_of(GLenum fmt, GLenum type)
 {
 	if (type == GL_UNSIGNED_BYTE) {
 		switch (fmt) {
+#ifdef SF_GECKO
+		/* Gecko hands its pictures (B, G, R, A in memory) as GL_RGBA and
+		 * swaps them back in its BGRA shaders: kept as they are, which is
+		 * also the GPU's own order (prog.c draws those shaders as RGBA) */
+		case GL_RGBA: return SF_PX_BGRA8;
+#else
 		case GL_RGBA: return SF_PX_RGBA8;
+#endif
 		case GL_RGB: return SF_PX_RGB8;
 		case GL_ALPHA: return SF_PX_A8;
 		case GL_LUMINANCE: return SF_PX_L8;
@@ -443,6 +483,7 @@ API(void, glTexImage2D, (GLenum target, GLint level, GLint ifmt, GLsizei w, GLsi
 	}
 	t->w = w;
 	t->h = h;
+	t->gw = t->gh = 0;
 	t->px = px;
 	t->fbo_dirty = 0;
 	conv_drop(t);
@@ -522,8 +563,14 @@ const struct sf_gtex *sf_tex_gpu(struct sf_tex *t)
 			}
 		}
 		t->fbo_dirty = 0;
-		t->w = f->w;
-		t->h = f->h;
+		if (f->scale < 1) {
+			t->gw = f->w;
+			t->gh = f->h;
+		} else {
+			t->w = f->w;
+			t->h = f->h;
+			t->gw = t->gh = 0;
+		}
 	} else if (t->g_dirty && t->cpu) {
 		if (!sf_gtex_alloc(&t->g, t->w, t->h, opaque_px(t->px) ? 2 : 4)) {
 			sf_twiddle_all(&t->g, t->cpu, t->w, t->h, t->w * sf_px_bytes(t->px), t->px);
@@ -807,6 +854,7 @@ API(void, glCopyTexImage2D, (GLenum target, GLint level, GLenum ifmt, GLint x, G
 		conv_drop(t);
 		t->w = w;
 		t->h = h;
+		t->gw = t->gh = 0;
 		t->px = SF_PX_ARGB8_LE;
 		t->g_dirty = 0;
 		if (!sf_gtex_alloc(&t->g, w, h, 4))
@@ -1521,6 +1569,7 @@ API(void, glGenFramebuffers, (GLsizei n, GLuint *names))
 			continue;
 		}
 		f->name = g_next_fbo;
+		f->scale = 1;
 		names[i] = g_next_fbo++;
 	}
 	UNLOCK();
@@ -1580,6 +1629,9 @@ API(void, glFramebufferTexture2D, (GLenum target, GLenum att, GLenum textarget, 
 			if (t_cur && t_cur->fbo == f->name) {
 				t_cur->sw = t->w;
 				t_cur->sh = t->h;
+				/* Gecko binds the FBO first, then gives it its texture */
+				if (t_cur->scene_target == f->name)
+					sf_scene_scale(fbo_scale(t->w, t->h));
 			}
 		}
 	}

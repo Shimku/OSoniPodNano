@@ -1,0 +1,15 @@
+# Apple iPod nano (7th generation): OSoniPodNano's linux.bin (Linux 6.18),
+# started from the iPod's Home Screen by NanoApps; no flashing.
+deviceinfo_format_version="0"
+deviceinfo_name="Apple iPod nano (7th generation)"
+deviceinfo_manufacturer="Apple"
+deviceinfo_codename="apple-n31"
+deviceinfo_year="2012"
+deviceinfo_chassis="handset"
+deviceinfo_arch="armv7"
+deviceinfo_keyboard="false"
+deviceinfo_external_storage="false"
+deviceinfo_screen_width="240"
+deviceinfo_screen_height="432"
+deviceinfo_flash_method="none"
+deviceinfo_getty=""

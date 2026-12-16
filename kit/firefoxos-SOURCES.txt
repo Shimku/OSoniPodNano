@@ -1,0 +1,54 @@
+What is in this kit, where it comes from, and its licences
+==========================================================
+
+Licence texts are in LICENSES/. Our sources for Firefox OS are in src/
+(they are not yet in OSoniPodNano's public source); the rest of
+OSoniPodNano is at https://github.com/Shimku/OSoniPodNano.
+
+The image, images/iPod/Android/android-firefoxos.sqfs, is made on your
+computer by mac/make-firefoxos-image.sh and is not in this kit. It holds:
+- Mozilla's Firefox OS 1.0 engine (b2g, Gecko 18), unchanged except for
+  four file names in b2g and libxul.so (the screen's sleep and wake files
+  and Android's wake locks, pointed at stand-ins: mac/fxbuild.sh says
+  why), from Mozilla's archive:
+  https://ftp.mozilla.org/pub/b2g/nightly/2013/02/2013-02-21-07-02-03-mozilla-b2g18_v1_0_0/b2g-18.0.en-US.eabi-arm.tar.gz
+  (SHA-256 04fe38d7ab7d562429f4ffd000b02d4be812ca4a74a901035d4fd99ca2048d15).
+  Mozilla Public License 2.0 (https://www.mozilla.org/MPL/2.0/; the
+  engine's own licence page is about:license in it); its source:
+  https://hg.mozilla.org/releases/mozilla-b2g18_v1_0_0/
+- Gaia, Firefox OS's apps, from the same day's desktop build:
+  https://ftp.mozilla.org/pub/b2g/nightly/2013/02/2013-02-21-07-02-03-mozilla-b2g18_v1_0_0/b2g-18.0.multi.linux-x86_64.tar.bz2
+  (SHA-256 b5189c81baada24684179e0be3b6c8bdac887ff997486d3c8864c3c4c8980bbd),
+  its profile only: the apps kept (system, home screen, keyboard,
+  Settings, Clock, Calendar, Gallery, Music, Browser, wallpapers), the
+  home screen's first layout with only those, and three changes in the
+  system app (an app left is closed; the lock screen keeps the screen on)
+  and its settings (no first-run setup, no sleep). Gaia: Apache License
+  2.0 (https://www.apache.org/licenses/LICENSE-2.0); its source:
+  https://github.com/mozilla-b2g/gaia (branch v1.0.0).
+- Gonk: your android-4.0.sqfs from the android-images kit (its own
+  SOURCES.txt), less Android's Java start (zygote), SurfaceFlinger and
+  its start animation, and the speech engine.
+- mac/prebuilt/, built from src/:
+  - libGLES_fxgl.so, the GPU library for Gecko: sfgl
+    (src/sailfish-real/gpu, shared with Sailfish) with
+    src/firefoxos/gpu/egl.c, built by src/firefoxos/gpu/build.sh (clang
+    and lld); MIT, with libgcc's division helpers (GCC runtime library
+    exception);
+  - nano-permission, nano-vold and nano-ril, stand-ins for Android's
+    permission service, volume daemon and phone radio socket, and
+    nano-keys, which passes the Play button on to Firefox OS
+    (src/firefoxos/nano-permission.c, nano-vold.c, nano-ril.c,
+    nano-keys.c), built with src/musl-cc: MIT, linked with musl 1.2.5
+    (MIT, musl-COPYRIGHT.txt) and libgcc (GCC runtime library exception).
+
+mac/make-firefoxos-image.sh, mac/fxbuild.sh, copy-firefoxos.sh,
+eject-ipod.sh and src/: OSoniPodNano's, MIT (LICENSES/MIT.txt).
+
+make-firefoxos-image.sh --build-tools downloads and builds lz4 1.10.0
+(BSD-2-Clause) and squashfs-tools 4.6.1 (GPL-2.0) for this computer
+only; they are not put in the image.
+
+The Linux that starts it is the OS tiles kit's (tiles-NAME.txt), with
+its own NOTICES.txt and sources; this kit has no linux.bin. The Android
+tile that lists it is that kit's too.

@@ -238,16 +238,20 @@ void sf_prog_classify(struct sf_prog *p, const char *vs, const char *fs)
 	 * pixel read texel (0, 0) and the grown cache was empty: a Calculator's
 	 * digits went at the first new glyph, kit-20 on the iPod) */
 	static const char *const pos[] = { "qt_VertexPosition", "vertexCoord", "vCoord", "qt_Vertex", "vertex", "a_position",
-					   "vertexCoordsArray", NULL };
+					   "vertexCoordsArray", "aVertexCoord", "aVertex", NULL };
 	static const char *const tc[] = { "qt_VertexTexCoord", "tCoord", "qt_MultiTexCoord0", "a_texCoord", "texCoord",
-					  "textureCoordArray", NULL };
+					  "textureCoordArray", "aTexCoord", NULL };
 	static const char *const col[] = { "vertexColor", NULL };
 	static const char *const ord[] = { "_qt_order", NULL };
 	static const char *const off[] = { "vertexOffset", NULL };
 	int i;
 
 	p->vkind = known(vs_known, sizeof(vs_known) / sizeof(vs_known[0]), vs);
+	if (!p->vkind)
+		p->vkind = known(vs_gecko, sizeof(vs_gecko) / sizeof(vs_gecko[0]), vs);
 	p->fkind = known(fs_known, sizeof(fs_known) / sizeof(fs_known[0]), fs);
+	if (!p->fkind)
+		p->fkind = known(fs_gecko, sizeof(fs_gecko) / sizeof(fs_gecko[0]), fs);
 	if (!p->vkind) {
 		p->vkind = SF_V_UNKNOWN;
 		sf_log("a vertex shader not seen before (drawn with its matrix and first texture coordinate):\n%s", vs);
@@ -258,9 +262,18 @@ void sf_prog_classify(struct sf_prog *p, const char *vs, const char *fs)
 	}
 	p->u_matrix = uni(p, "qt_Matrix", "matrix");
 	if (p->u_matrix < 0)
+		p->u_matrix = uni(p, "uMatrixProj", NULL);
+	if (p->u_matrix < 0)
 		p->u_matrix = uni_type(p, GL_FLOAT_MAT4, 0);
 	p->u_opacity = uni(p, "qt_Opacity", "opacity");
-	p->u_color = uni(p, "color", NULL);
+	if (p->u_opacity < 0)
+		p->u_opacity = uni(p, "uLayerOpacity", NULL);
+	p->u_color = uni(p, "color", "uRenderColor");
+	/* Gecko's layers: quad (the unit square to the layer's rectangle),
+	 * the layer's own transform, the render target's offset */
+	p->u_quad = uni(p, "uLayerQuadTransform", NULL);
+	p->u_layer = uni(p, "uLayerTransform", NULL);
+	p->u_rto = uni(p, "uRenderTargetOffset", NULL);
 	p->u_zrange = uni(p, "_qt_zRange", NULL);
 	p->u_scale = uni(p, "textureScale", "texScale");
 	if (p->u_scale < 0)
@@ -292,9 +305,14 @@ void sf_prog_classify(struct sf_prog *p, const char *vs, const char *fs)
 	p->u_tex[0] = uni(p, "wallpaperTexture", NULL);
 	p->u_tex[1] = uni(p, "glassTexture", NULL);
 	p->u_tex[2] = uni(p, "maskTexture", NULL);
-	if (p->u_tex[0] < 0)
+	if (p->u_tex[0] < 0 && uni(p, "uTexture", NULL) >= 0) {
+		/* Gecko: its mask (declared first) is not drawn yet */
+		p->u_tex[0] = uni(p, "uTexture", NULL);
+		p->u_tex[2] = uni(p, "uMaskTexture", NULL);
+	} else if (p->u_tex[0] < 0) {
 		for (i = 0; i < 3; i++)
 			p->u_tex[i] = uni_type(p, GL_SAMPLER_2D, i);
+	}
 	p->a_pos = attr(p, pos);
 	if (p->a_pos < 0 && p->nattr)
 		p->a_pos = 0;

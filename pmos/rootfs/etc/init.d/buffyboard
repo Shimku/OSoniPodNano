@@ -1,0 +1,38 @@
+#!/sbin/openrc-run
+# postmarketOS's buffyboard service (postmarketos-ui-buffyboard-openrc), for
+# the iPod nano: its DPI given (the framebuffer says none; it sets the
+# keyboard's margins and gaps), the keyboard's share of the screen
+# (BUFFYBOARD_KEYBOARD_PERCENT, our build of buffyboard: pmos/buffyboard/),
+# the turn, tty1's font, and our /etc/buffyboard.conf (the dark theme).
+# /init writes the values to /etc/conf.d/buffyboard.
+
+name="buffyboard"
+command="/usr/bin/buffyboard"
+command_args="-r ${BUFFYBOARD_ROTATE:-$(cat /sys/class/graphics/fbcon/rotate)} -d ${BUFFYBOARD_DPI:-72} -C /etc/buffyboard.conf"
+pidfile="/var/run/buffyboard.pid"
+start_stop_daemon_args="--env BUFFYBOARD_KEYBOARD_PERCENT=${BUFFYBOARD_KEYBOARD_PERCENT:-0}"
+command_background=true
+
+depend()
+{
+	after consolefont
+	keyword -docker -lxc -openvz -prefix -systemd-nspawn -uml -vserver -xenu
+}
+
+start_pre()
+{
+	if [ ! -e /dev/uinput ]; then
+		modprobe -q uinput || eerror "no /dev/uinput (CONFIG_INPUT_UINPUT)"
+	fi
+	echo 0 >/sys/class/graphics/fbcon/cursor_blink
+	# the console turned as buffyboard will be, before it starts (it fits
+	# the consoles above its keys at start)
+	if [ -n "$BUFFYBOARD_ROTATE" ]; then
+		echo "$BUFFYBOARD_ROTATE" >/sys/class/graphics/fbcon/rotate_all
+	fi
+	# tty1's font (kbd's consolefonts), before buffyboard sizes the console
+	# above its keys by it
+	if [ -n "$BUFFYBOARD_CONSOLEFONT" ]; then
+		setfont -C /dev/tty1 "$BUFFYBOARD_CONSOLEFONT" 2>/dev/null || ewarn "setfont $BUFFYBOARD_CONSOLEFONT failed"
+	fi
+}

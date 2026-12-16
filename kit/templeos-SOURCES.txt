@@ -1,0 +1,64 @@
+What is in this kit, where it comes from, and its licences
+==========================================================
+
+Licence texts are in LICENSES/. Our own changes for TempleOS are in src/
+(they are not yet in OSoniPodNano's public source); the rest of
+OSoniPodNano is at https://github.com/Shimku/OSoniPodNano (release 1.1).
+
+iPod/TempleOS/templeos.sqfs, the image (made by
+src/templeos/make-templeos-image.sh), holds:
+- TempleOS.ISO: TempleOS 5.03's CD by Terry A. Davis, unchanged, from
+  https://templeos.org/Downloads/TempleOS.ISO
+  (SHA-256 5d0fc944e5d89c155c0fc17c148646715bc1db6fa5750c0b913772cfec19ba26).
+  TempleOS is in the public domain.
+- state.bin: that CD started in QEMU on a Mac and saved at TempleOS's
+  command line (src/templeos/mkstate.sh); machine.txt: that machine's
+  options.
+- qemu-system-x86_64: QEMU 9.2.4, built for the iPod by
+  src/templeos/build-qemu.sh, with our display, touch and on-screen
+  keyboard for the iPod (src/templeos/qemu/: nano-display.c, nano-ui.c,
+  nano-ui.h, nano-cacheflush.c (the CPU caches cleaned through Linux
+  for QEMU's code), nano.mak and qemu-9.2.4-nano.patch, which also has QEMU's
+  VGA count TempleOS's frames; GPL-2.0). QEMU: GPL-2.0
+  (GPL-2.0.txt). Linked into it, statically:
+  - GLib 2.82.5: LGPL-2.1-or-later (LGPL-2.1.txt)
+  - pixman 0.44.2: MIT (pixman-COPYING.txt)
+  - zlib 1.3.1: zlib licence (zlib-LICENSE.txt)
+  - PCRE2 10.42 (GLib's fallback): BSD-3-Clause (pcre2-LICENCE.txt)
+  - libffi, meson's port, commit 83d0cfd00d7d37af4b4349511d29f1f0512621b3
+    (GLib's fallback): MIT (libffi-LICENSE.txt)
+  - musl 1.2.5: MIT (musl-COPYRIGHT.txt)
+  To build it again, link it again with a changed library, or both:
+  src/templeos/build-qemu.sh, which downloads these sources and checks
+  each by SHA-256:
+  - https://download.qemu.org/qemu-9.2.4.tar.xz
+    f3cc1c4eabfdb288218ac3e33763dbe9e276d8bc890b867a2335d58de2ddd39a
+  - https://download.gnome.org/sources/glib/2.82/glib-2.82.5.tar.xz
+    05c2031f9bdf6b5aba7a06ca84f0b4aced28b19bf1b50c6ab25cc675277cbc3f
+  - https://www.cairographics.org/releases/pixman-0.44.2.tar.gz
+    6349061ce1a338ab6952b92194d1b0377472244208d47ff25bef86fc71973466
+  - https://zlib.net/fossils/zlib-1.3.1.tar.gz
+    9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+  - PCRE2 and libffi through GLib's own subprojects (meson):
+    https://github.com/PhilipHazel/pcre2/releases/download/pcre2-10.42/pcre2-10.42.tar.bz2
+    8d36cd8cb6ea2a4c2bb358ff6411b0c788633a2a45dabbf1aeb4b701d1b5e840
+    https://gitlab.freedesktop.org/gstreamer/meson-ports/libffi.git
+    at the commit above
+- bios-256k.bin and vgabios-stdvga.bin: SeaBIOS and SeaVGABIOS
+  rel-1.16.3, as QEMU 9.2.4 ships them (its pc-bios folder; their source
+  is in the same tarball, roms/seabios): LGPL-3.0 (LGPL-3.0.txt,
+  GPL-3.0.txt).
+- kvmvapic.bin: QEMU 9.2.4's, as it ships it (its source:
+  pc-bios/optionrom in the same tarball): GPL-2.0.
+- version.txt: what the image was made from.
+
+iPod/TempleOS/templeos.sh: our start script (MIT, OSoniPodNano-LICENSE.txt).
+
+The Linux that starts TempleOS is the OS tiles kit's (tiles-NAME.txt),
+with its own NOTICES.txt and sources: its TempleOS parts (the tile's
+start, Linux's OSS sound for /dev/dsp) are in OSoniPodNano's source with
+the rest. This kit has no linux.bin.
+
+iPod/Apps/TempleOS.nanoapp, the Home tile, is a NanoApps app built from
+NanoApps' iOS app (github.com/nfzerox/NanoApps, with
+src/nanoapps/tiles.patch): MIT (NanoApps-LICENSE.txt).

@@ -137,7 +137,7 @@ def step(k, ok, note=""):
     say("%s %s %s" % ("PASS" if ok else "FAIL", k, note))
 
 
-imgs = sorted(f for f in os.listdir(IMGS) if re.match(r"android-[0-9.]+\.sqfs$", f))
+imgs = sorted(f for f in os.listdir(IMGS) if re.match(r"android-([0-9.]+|firefoxos)\.sqfs$", f))
 if "android-%s.sqfs" % REL not in imgs:
     sys.exit("no android-%s.sqfs in %s" % (REL, IMGS))
 d = os.path.join(W, "vol")
@@ -400,7 +400,32 @@ try:
         e.shot("01-starting")
         step("slot_start", ok and "launcher: ready" not in e.text(),
              "PID 1 went to Android at %.0f s, no Linux home" % e.t())
-    home = e.wait(r"Displayed (activity )?com\.android\.launcher", MINUTES * 60)
+    if "--fxos" in sys.argv:
+        # Firefox OS (firefoxos/fxbuild.sh): no Android launcher to wait for;
+        # a screenshot every minute, then --probe-after and the stall dump
+        for k in range(int(MINUTES)):
+            e.wait(r"this never appears", 60)
+            e.shot("fx-%02d-min" % (k + 1))
+        # --fx-steps "swipe X0 Y0 X1 Y1;tap X Y;key home|p|spc|up [S];wait S;shot NAME;run CMD":
+        # what a person does next, in the panel's own 240 x 432 view
+        for st in [x.split() for x in opt("--fx-steps", "").split(";") if x.strip()]:
+            say("fx step: %s" % " ".join(st))
+            if st[0] == "swipe":
+                e.pswipe(*[int(v) for v in st[1:5]])
+            elif st[0] == "tap":
+                e.ptap(int(st[1]), int(st[2]))
+            elif st[0] == "key":            # key NAME [SECONDS held]
+                e.key(st[1], float(st[2]) if len(st) > 2 else 0.3)
+            elif st[0] == "wait":
+                e.wait(r"this never appears", float(st[1]))
+            elif st[0] == "shot":
+                e.shot("fx-" + st[1])
+            elif st[0] == "run":            # run CMD WORDS: in the serial shell, its lines printed
+                for l in e.run(" ".join(st[1:]), 60) or []:
+                    say("  run: " + l.rstrip()[:200])
+        home = False
+    else:
+        home = e.wait(r"Displayed (activity )?com\.android\.launcher", MINUTES * 60)
     t_home = e.t()
     marks = {}
     txt = e.text()

@@ -1,0 +1,1 @@
+-machine pc,acpi=off -m 96 -nic none -vga none -device VGA,vgamem_mb=1 -boot d -no-reboot -icount shift=auto

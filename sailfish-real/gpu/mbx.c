@@ -37,6 +37,7 @@ struct scene {
 	uint32_t words[MAX_WORDS], segs[MAX_SEGS];
 	uint32_t nw, ns, draws;
 	int overflow;
+	float scale;		/* positions times this: an FBO drawn smaller (sf_scene_scale) */
 };
 static struct scene g_sc[2];
 static int g_cur, g_saved = -1;
@@ -46,6 +47,7 @@ static int g_cur, g_saved = -1;
 #define g_ns (g_sc[g_cur].ns)
 #define g_draws (g_sc[g_cur].draws)
 #define g_overflow (g_sc[g_cur].overflow)
+#define g_scale (g_sc[g_cur].scale)
 
 /* GPU memory freed while a scene not yet drawn may read it: freed after */
 #define MAX_LATER 64
@@ -66,12 +68,25 @@ void sf_log(const char *fmt, ...)
 	va_start(ap, fmt);
 	vsnprintf(b, sizeof(b), fmt, ap);
 	va_end(ap);
+#ifdef SF_ANDROID
+	__android_log_print(4 /* INFO */, "sfgl", "%s", b);
+	fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+	if (fd >= 0) {
+		char k[320];
+		int n = snprintf(k, sizeof(k), "sfgl: %s\n", b);
+
+		if (write(fd, k, n < (int)sizeof(k) ? (size_t)n : sizeof(k) - 1) < 0)
+			n = 0;
+		close(fd);
+	}
+#else
 	fprintf(stderr, "sfgl: %s\n", b);
 	fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
 	if (fd >= 0) {
 		dprintf(fd, "sfgl: %s\n", b);
 		close(fd);
 	}
+#endif
 }
 
 static int gpu_info(struct nano7_mbx_info *i)
@@ -446,6 +461,12 @@ void sf_scene_begin(void)
 	g_ns = 1;
 	g_draws = 0;
 	g_overflow = 0;
+	g_scale = 1;
+}
+
+void sf_scene_scale(float s)
+{
+	g_scale = s;
 }
 
 int sf_scene_words(void)
@@ -588,8 +609,8 @@ void sf_scene_tris(const struct sf_dstate *d, const struct sf_vtx *v, int ntri)
 		put(0x70000000u);		/* triangle list */
 		put(0xb00b0800u);		/* pixel coordinates, no vertex program */
 		for (i = 0; i < 3 * n; i++) {
-			put(fbits(v[i].x));
-			put(fbits(v[i].y));
+			put(fbits(v[i].x * g_scale));
+			put(fbits(v[i].y * g_scale));
 			put(fbits(v[i].z));
 			put(v[i].abgr);
 			if (d->tex) {
@@ -639,7 +660,7 @@ int sf_scene_run(uint32_t target, uint32_t stride, uint32_t fmt, int w, int h)
 		 * kernel counted them): end lipstick; sfreal's init starts it again
 		 * without sfgl, and a new sfgl sees the count and declines */
 		if (in_row >= SF_GIVE_UP && gpu_info(&i) == 0 && i.scenes_fail - g_fail0 >= SF_GIVE_UP) {
-			sf_log("the GPU failed %u frames in a row: lipstick starts again without the GPU", in_row);
+			sf_log("the GPU failed %u frames in a row: this program starts again without the GPU", in_row);
 			_exit(SF_EXIT_GPU_FAILED);
 		}
 	} else {

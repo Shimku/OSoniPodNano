@@ -11,9 +11,20 @@ hostname ipod-nano
 # see kernel/arch/arm/mach-nano7/nand.c). Nothing there when the iOS app
 # did not leave a storage map.
 mkdir -p /mnt/ipod
+
+# The iPod's disk, read-only, at /mnt/ipod: FAT32 (an iPod set up on
+# Windows) or HFS+ (Mac OS Extended: an iPod restored on a Mac), whose
+# volume header starts 1 KB in with "H+" ("HX" when case-sensitive).
+mount_ipod() {
+    [ -b /dev/nanda ] || return 1
+    case "$(dd if=/dev/nanda bs=1024 skip=1 count=1 2>/dev/null | head -c 2)" in
+        H+|HX) mount -t hfsplus -o ro,nls=utf8 /dev/nanda /mnt/ipod ;;
+        *) mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod ;;
+    esac
+}
 # Why not, in a few words for the home screen (/tmp/ipod-why) and in full
 # for "cat /tmp/ipod-why.log" (the flash driver's own lines).
-if [ -b /dev/nanda ] && mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod; then
+if mount_ipod; then
     IPOD_FILES="iPod files (read-only): /mnt/ipod"
     rm -f /tmp/ipod-why
 else

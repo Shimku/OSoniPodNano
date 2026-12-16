@@ -19,7 +19,8 @@ Usage: tests/nand_store.py OUTDIR [--seed N] [--bad-map] [--model FILE]
 --model puts FILE at Apps/Data/TinyLLM/model.bin, where the Tiny LLM app
 keeps its model (for the story test). --add puts FILE at PATH on the volume
 (for example the Doom WAD at Apps/Data/Doom/freedoom1.wad). --mb sets the
-volume size (default 48).
+volume size (default 48). --hfs makes it HFS+ (Mac OS Extended, journaled,
+named iPod: an iPod restored on a Mac) instead, with macOS's hdiutil.
 --ftl-base N puts the volume's first block at FTL block N (default
 0xc140; a disk restored with wInd3x restore --full starts at 0xb86b, its
 volume at 0xb8ab). --frag stores every block as its own run (block pairs
@@ -35,7 +36,7 @@ erase" and puts old pages in them, which an erase must remove;
 wrong grant, which the save driver must refuse). The pool
 goes to pool.txt too (start sequence, then band needs_erase per line).
 """
-import hashlib, os, random, struct, subprocess, sys, zlib
+import hashlib, os, random, shutil, struct, subprocess, sys, zlib
 
 out = sys.argv[1]
 seed = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 7
@@ -48,9 +49,12 @@ os.makedirs(out, exist_ok=True)
 # ---- the volume ----
 VOL_MB = int(sys.argv[sys.argv.index("--mb") + 1]) if "--mb" in sys.argv else 48
 img = os.path.join(out, "volume.img")
+HFS = "--hfs" in sys.argv
 with open(img, "wb") as f:
     f.truncate(VOL_MB << 20)
-if os.path.exists("/usr/sbin/mkfs.fat"):
+if HFS:
+    pass    # made below from the tree, by hdiutil
+elif os.path.exists("/usr/sbin/mkfs.fat"):
     subprocess.run(["/usr/sbin/mkfs.fat", "-F", "32", "-n", "IPOD", "-S", "4096",
                     "-s", "1", "-i", "1d07a110", "--invariant", img],
                    check=True, stdout=subprocess.DEVNULL)
@@ -75,8 +79,28 @@ if model:
 for src, dest in adds:
     tree[dest] = open(src, "rb").read()
 os.makedirs(os.path.join(out, "src"), exist_ok=True)
+if HFS:
+    # the tree in a folder, then hdiutil makes a raw HFS+ volume of it
+    # (UDTO: plain sectors; -layout NONE: no partition map, the volume
+    # header 1 KB in, as on the iPod's data partition)
+    top = os.path.join(out, "hfs-src")
+    shutil.rmtree(top, ignore_errors=True)
+    for p, data in tree.items():
+        os.makedirs(os.path.dirname(os.path.join(top, p)), exist_ok=True)
+        with open(os.path.join(top, p), "wb") as f:
+            f.write(data)
+    os.unlink(img)
+    subprocess.run(["hdiutil", "create", "-quiet", "-srcfolder", top, "-volname", "iPod",
+                    "-fs", "Journaled HFS+", "-layout", "NONE", "-format", "UDTO",
+                    "-size", "%dm" % VOL_MB, os.path.join(out, "volume")], check=True)
+    os.rename(os.path.join(out, "volume.cdr"), img)
+    with open(img, "rb") as f:
+        f.seek(1024)
+        assert f.read(2) == b"H+", "hdiutil made no HFS+ volume"
+    with open(img, "r+b") as f:     # whole 4 KB blocks, as the flash holds them
+        f.truncate(max(VOL_MB << 20, (os.path.getsize(img) + 4095) // 4096 * 4096))
 env = dict(os.environ, MTOOLS_SKIP_CHECK="1")
-dirs = sorted({os.path.dirname(p) for p in tree if os.path.dirname(p)})
+dirs = [] if HFS else sorted({os.path.dirname(p) for p in tree if os.path.dirname(p)})
 made = set()
 for d in dirs:
     parts = d.split("/")
@@ -90,7 +114,8 @@ for i, (p, data) in enumerate(sorted(tree.items())):
     src = os.path.join(out, "src", "f%d" % i)
     with open(src, "wb") as f:
         f.write(data)
-    subprocess.run(["mcopy", "-i", img, src, "::/" + p], check=True, env=env)
+    if not HFS:
+        subprocess.run(["mcopy", "-i", img, src, "::/" + p], check=True, env=env)
     sums.append("%s  %s" % (hashlib.sha256(data).hexdigest(), p))
 with open(os.path.join(out, "files.sha256"), "w") as f:
     f.write("\n".join(sums) + "\n")

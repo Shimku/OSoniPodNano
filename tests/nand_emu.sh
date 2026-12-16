@@ -11,6 +11,7 @@
 #        run on this computer by tests/app_volmap.py) instead of the test's
 #        map: same files; story uses the Tiny LLM model on the iPod (MODEL,
 #        put at Apps/Data/TinyLLM/model.bin). Skipped without NANOAPPS_IOS_C.
+#  hfs:  the same with an HFS+ volume (macOS only: hdiutil makes it).
 #  crc:  a damaged map is refused; none: no map, no device.
 set -u
 mkdir -p "$3"
@@ -78,6 +79,32 @@ else
 fi
 for k in W1 W2 W3 W4 W5 W6; do grep -q "${k}_" "$W/ok.out" || bad "ok: write test $k not refused"; done
 say "ok: 6 kinds of write refused ($(grep -a 'page_reads' "$W/ok.out" | tr -d '\r'))"
+
+# HFS+ (Mac OS Extended, journaled: an iPod restored on a Mac): Linux must
+# find it and mount it read-only as well (not as FAT). Needs macOS's hdiutil.
+if command -v hdiutil >/dev/null 2>&1 && python3 "$T/nand_store.py" "$W/hfs" --seed 7 --hfs >/dev/null 2>&1; then
+	MOUNTED_HFS='grep -q "nanda /mnt/ipod hfsplus ro" /proc/mounts && echo MOUNT""_OK'
+	boot hfs "$W/hfs" "$MOUNTED_HFS" \
+	  'cd /mnt/ipod && find . -type f ! -name .journal ! -name .journal_info_block -exec sha256sum {} \; | sed "s#  \./#  #" | sort -k2 | sed "s/^/SUM /"; cd /' \
+	  'echo x > /mnt/ipod/new.txt || echo W1""_REFUSED' \
+	  'rm -f /mnt/ipod/Notes/hello.txt || echo W2""_REFUSED' \
+	  'mount -o remount,rw /mnt/ipod || echo W3""_REFUSED' \
+	  'umount /mnt/ipod; blockdev --setrw /dev/nanda; dd if=/dev/zero of=/dev/nanda bs=4096 count=1 seek=100 || echo W4""_REFUSED' \
+	  'echo hi > /dev/nanda || echo W5""_REFUSED' \
+	  'mount -t hfsplus /dev/nanda /mnt/ipod; grep -q "nanda /mnt/ipod hfsplus ro" /proc/mounts && echo W6""_RO_ONLY'
+	grep -q MOUNT_OK "$W/hfs.out" && say "hfs: HFS+ mounted read-only at /mnt/ipod at start" || bad "hfs: mount"
+	grep -q 'FAT-fs' "$W/hfs.out" && bad "hfs: tried FAT first (FAT-fs lines)"
+	grep '^SUM ' "$W/hfs.out" | sed 's/^SUM //; s/\r$//' > "$W/hfs.sums"
+	if sort -k2 "$W/hfs/files.sha256" | cmp -s - "$W/hfs.sums"; then
+		say "hfs: all $(wc -l < "$W/hfs.sums") files identical to the host's"
+	else
+		bad "hfs: files differ from the host's"
+	fi
+	for k in W1 W2 W3 W4 W5 W6; do grep -q "${k}_" "$W/hfs.out" || bad "hfs: write test $k not refused"; done
+	say "hfs: 6 kinds of write refused"
+else
+	say "hfs: skipped (no hdiutil: macOS only)"
+fi
 
 boot bad "$W/bad" "$MOUNTED" \
   'cd /mnt/ipod && find . -type f -exec sha256sum {} \; | sed "s#  \./#  #" | sort -k2 | sed "s/^/SUM /"; cd /' \

@@ -23,7 +23,18 @@ say() { echo "android-stage1: $*"; echo "android-stage1: $*" > /dev/tty1 2>/dev/
 fail() { say "$*"; say "staying in the stage-1 shell"; exec sh; }
 mkdir -p /mnt/ipod /lower /ram /newroot
 [ -b /dev/nanda ] || fail "no iPod storage (no map from the iOS app)"
-grep -q " /mnt/ipod " /proc/mounts || mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod || fail "cannot mount the iPod volume"
+
+# The iPod's disk, read-only, at /mnt/ipod: FAT32 (an iPod set up on
+# Windows) or HFS+ (Mac OS Extended: an iPod restored on a Mac), whose
+# volume header starts 1 KB in with "H+" ("HX" when case-sensitive).
+mount_ipod() {
+    [ -b /dev/nanda ] || return 1
+    case "$(dd if=/dev/nanda bs=1024 skip=1 count=1 2>/dev/null | head -c 2)" in
+        H+|HX) mount -t hfsplus -o ro,nls=utf8 /dev/nanda /mnt/ipod ;;
+        *) mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod ;;
+    esac
+}
+grep -q " /mnt/ipod " /proc/mounts || mount_ipod || fail "cannot mount the iPod volume"
 [ -f "/mnt/ipod/$IMG" ] || fail "no /mnt/ipod/$IMG"
 losetup -r /dev/loop0 "/mnt/ipod/$IMG" || fail "losetup failed"
 mount -t squashfs -o ro /dev/loop0 /lower || fail "not a squashfs image: $IMG"
@@ -129,8 +140,12 @@ ANDROID=; [ -f /lower/init.rc ] && ANDROID=1
 REL=$(cat /lower/android.release 2>/dev/null)
 [ -n "$REL" ] || REL=$(cat /lower/nano-os.name 2>/dev/null)
 REL=${REL:-${IMG##*/}}
-say "$REL from $IMG, $(grep MemTotal /proc/meminfo | tr -s ' ')"
-say "free before Android: $(grep MemAvailable /proc/meminfo | tr -s ' ')"
+# Firefox OS (firefoxos/fxbuild.sh) is Android 4.0's lower layer, Gonk, with
+# Mozilla's b2g in /system/b2g. REL stays Android's for the steps below; the
+# status lines say Firefox OS (they said "Android 4.0.4": iPod, 14 Dec).
+SHOW=$REL; [ -d /lower/system/b2g ] && SHOW="Firefox OS (Gonk from $REL)"
+say "$SHOW from $IMG, $(grep MemTotal /proc/meminfo | tr -s ' ')"
+say "free before ${SHOW%% (*}: $(grep MemAvailable /proc/meminfo | tr -s ' ')"
 # Android 1.x-2.2 draw RGB565 whatever the panel format; 2.3 gralloc
 # writes RGBX (red/blue swapped on this a8r8g8b8 panel) and does 565 fine;
 # 4.x draws 32-bit pixels whose alpha byte is 0, which the iPod's LCD
@@ -148,6 +163,9 @@ say "free before Android: $(grep MemAvailable /proc/meminfo | tr -s ' ')"
 CONSOLE=; [ -n "$ANDROID" ] && [ -e /mnt/ipod/Android/console ] && CONSOLE=1 && say "console kept on the screen (Android/console)"
 [ -z "$CONSOLE" ] && case "$(cat /lower/android.release 2>/dev/null)" in "Android "*)
     echo be00000.framebuffer > /sys/bus/platform/drivers/simple-framebuffer/unbind 2>/dev/null
+    # Firefox OS (firefoxos/fxbuild.sh: Android 4.0's Gonk with /system/b2g):
+    # room for the second frame its software drawing maps (fb565_lite.c)
+    [ -d /lower/system/b2g ] && echo 2 > /sys/module/fb565_lite/parameters/frames && say "framebuffer: two frames (Firefox OS)"
     echo 1 > /sys/module/fb565_lite/parameters/enable && say "RGB565 framebuffer" ;;
 esac
 # Saving: Android's /data kept from one start to the next, in the iPod
@@ -234,6 +252,17 @@ if [ -z "$ANDROID" ]; then
     if [ -f /usr/share/sailfish/invoker ] && [ -f /newroot/usr/bin/invoker ]; then
         cp /usr/share/sailfish/invoker /newroot/usr/bin/invoker && chmod 755 /newroot/usr/bin/invoker &&
             say "app starter: one app at a time"
+    fi
+    # postmarketOS's look: an empty file console next to its image (made in
+    # Finder) asks for the console with buffyboard instead of Sxmo
+    if [ -f /newroot/etc/nano-pmos ] && [ -e "/mnt/ipod/$(dirname "$IMG")/console" ]; then
+        echo console > /newroot/etc/nano-ui && say "postmarketOS: the console ($(dirname "$IMG")/console)"
+    fi
+    # the time zone for the other images (postmarketOS's /init reads it):
+    # the iPod's iOS/timezone, as for Sailfish below
+    if [ ! -x /newroot/usr/bin/lipstick ] && [ -d /newroot/etc ]; then
+        tz=$(head -n 1 /mnt/ipod/iOS/timezone 2>/dev/null | tr -d '\r\t ')
+        [ -n "$tz" ] && printf '%s\n' "$tz" > /newroot/etc/nano-timezone && say "time zone: $tz (iOS/timezone)"
     fi
     # Sailfish's start script and the iPod's buttons from this linux.bin
     # over the image's own (sailfish-real/rootfs), so the image on the iPod
@@ -587,7 +616,9 @@ done
 if on; then log -p w -t nano7 "stay awake while charging: on (try $i)"
 else log -p e -t nano7 "stay awake while charging: still off after $i tries"; fi
 EOS
-printf '\nservice nanostay /nano/busybox sh /nano/stay-on.sh\n    oneshot\n    disabled\n\non boot\n    start nanostay\n' >> /newroot/init.rc
+# (not for Firefox OS: no Android power service to ask, and its own screen
+# settings come with its image, firefoxos/fxbuild.sh)
+[ -d /newroot/system/b2g ] || printf '\nservice nanostay /nano/busybox sh /nano/stay-on.sh\n    oneshot\n    disabled\n\non boot\n    start nanostay\n' >> /newroot/init.rc
 # Home and the "set up" flag: kit-10 to kit-12 ran SdkSetup once more 20 s
 # after boot completed, against a race in which the lock screen keeps its
 # cached "not set up" and Home does nothing. That could not work (the settings
@@ -600,7 +631,10 @@ printf '\nservice nanostay /nano/busybox sh /nano/stay-on.sh\n    oneshot\n    d
 # finish, and 4.0 then starts no home screen at all (NanoEmu, 2 Dec; a fast
 # machine finishes first). 15 s and 40 s after boot completed: if the
 # launcher does not have the focus, ask for the home screen.
-case "$REL" in "Android 4."*)
+# Not for Firefox OS (no launcher, no Java: am would start a Dalvik VM
+# for nothing, twice, at 30 s and 57 s in NanoEmu, 14 Dec).
+[ -d /newroot/system/b2g ] && REL_HOME=firefoxos || REL_HOME=$REL
+case "$REL_HOME" in "Android 4."*)
     cat > /newroot/nano-home.sh <<'EOS'
 for t in 15 25; do
     /nano/busybox sleep $t
@@ -631,7 +665,17 @@ esac
 case "$REL" in "Android 4."*|"Android 5."*)
     egl=/newroot/system/lib/egl; drv=
     for f in $egl/libGLES_android.so $egl/libGLES_swagl.so; do [ -f "$f" ] && drv=$f; done
-    if [ -e /mnt/ipod/Android/gpu ]; then
+    if [ -d /newroot/system/b2g ]; then
+        # Firefox OS (firefoxos/fxbuild.sh): its own GL for the GPU is in the
+        # image (libGLES_fxgl.so: sfgl for Gecko, firefoxos/gpu), put in
+        # place of the software GL. b2g runs as root: /dev/mbx stays as it is.
+        # Without it (switch off) Gecko finds no OpenGL ES 2 and draws in software.
+        if [ ! -e /mnt/ipod/Android/gpu ]; then :
+        elif [ ! -f $egl/libGLES_fxgl.so ]; then say "GPU: this Firefox OS image has no GPU driver"
+        elif [ ! -e /sys/class/misc/mbx ]; then say "GPU: no /dev/mbx in this kernel"
+        else cp $egl/libGLES_fxgl.so $egl/libGLES_android.so && say "GPU: Firefox OS draws with the GPU (Android/gpu)"
+        fi
+    elif [ -e /mnt/ipod/Android/gpu ]; then
         # /dev here may hold only the initramfs's own nodes: the driver is
         # looked for in sysfs (Android's ueventd makes /dev/mbx later)
         if [ -z "$drv" ]; then say "GPU: no software GL driver in /system/lib/egl, left as it is"
@@ -666,6 +710,16 @@ case "$REL" in "Android 4."*|"Android 5."*)
         fi
     fi ;;
 esac
+# Firefox OS's memory card (/sdcard, where Gallery and Music look;
+# firefoxos/nano-vold.c says it is there): the iPod's "Firefox OS" folder
+# when there is one, read only as the whole volume is here, else an empty
+# folder in RAM
+if [ -d /newroot/system/b2g ]; then
+    mkdir -p /newroot/nano/sdcard
+    if [ -d "/mnt/ipod/Firefox OS" ] && mount --bind "/mnt/ipod/Firefox OS" /newroot/nano/sdcard; then
+        say "memory card: the iPod's Firefox OS folder (read only)"
+    fi
+fi
 # Apps you leave (1.6 to 2.3): the one you just left stays, older ones
 # close. Android's own background process limit (Dev Tools' setting;
 # IActivityManager call 51, setProcessLimit, the same number in 1.6, 2.2
@@ -898,7 +952,7 @@ EOS
     # time it redrew (the first Sailfish tile image, Nemo, on an iPod, 2 Dec):
     # 60 s for those.
     SMAX=1200; [ -z "$ANDROID" ] && [ ! -f /lower/nano-os.name ] && SMAX=60
-    ( exec /ram/bin/busybox nice -n -15 /ram/bin/busybox sh /ram/nano-status.sh "$REL" $SMAX ) </dev/null >/dev/null 2>&1 9>/dev/kmsg &
+    ( exec /ram/bin/busybox nice -n -15 /ram/bin/busybox sh /ram/nano-status.sh "$SHOW" $SMAX ) </dev/null >/dev/null 2>&1 9>/dev/kmsg &
 fi
 # the USB serial console's log, if it was on (an empty file iOS/usblog): the
 # Linux programs that sent it were stopped, so send it from here, from RAM

@@ -11,6 +11,10 @@
 #   sailfish                           Sailfish/sailfish.sqfs, no Linux home
 #   webos                              webOS/webos.sh (the webOS kit), as the
 #                                      Linux tile's "webos" does, no shell
+#   templeos                           TempleOS/templeos.sh (the TempleOS kit),
+#                                      as the Linux tile's "templeos" does
+#   pmos                               postmarketOS/pmos.sqfs (the postmarketOS
+#                                      kit), no Linux home
 #   chat                               the Chat program full screen (term llm)
 #   linux                              the OS tiles' linux.bin (it has
 #                                      /etc/nano-shrc): a shell on the screen
@@ -33,6 +37,17 @@ mount -t devtmpfs devtmpfs /dev 2>/dev/null
 mount -t tmpfs tmpfs /tmp 2>/dev/null
 mkdir -p /mnt/ipod
 ST=/sys/module/nano7_lcd/parameters/status
+
+# The iPod's disk, read-only, at /mnt/ipod: FAT32 (an iPod set up on
+# Windows) or HFS+ (Mac OS Extended: an iPod restored on a Mac), whose
+# volume header starts 1 KB in with "H+" ("HX" when case-sensitive).
+mount_ipod() {
+    [ -b /dev/nanda ] || return 1
+    case "$(dd if=/dev/nanda bs=1024 skip=1 count=1 2>/dev/null | head -c 2)" in
+        H+|HX) mount -t hfsplus -o ro,nls=utf8 /dev/nanda /mnt/ipod ;;
+        *) mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod ;;
+    esac
+}
 
 pick_android() {
     # a path from the tile (Android/android-1.6.sqfs or android-1.6.sqfs)
@@ -86,7 +101,7 @@ echo "nano7-boot: target '${what:-linux}' ${path:+image $path}" > /dev/hvc0
 # out, while five sessions without the file, the same 2.3 among them, did
 # not freeze). Why is not known yet. Chat and the Linux tile keep it. For
 # tests only, iOS/usblog-all turns it on for Android and Sailfish as well.
-if [ -b /dev/nanda ] && mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod 2>/dev/null; then
+if mount_ipod 2>/dev/null; then
     usblog=
     [ -e /mnt/ipod/iOS/usblog ] && usblog=1
     case "$what" in
@@ -106,12 +121,17 @@ if [ -b /dev/nanda ] && mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod 
 fi
 missing=
 case "$what" in
-    android|sailfish)
-        if [ -b /dev/nanda ] && mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod 2>/dev/null; then
+    android|sailfish|pmos)
+        if mount_ipod 2>/dev/null; then
             if [ "$what" = android ]; then
                 IMG=$(pick_android "$path")
                 [ -n "$IMG" ] && go_os "$IMG"
                 missing="Android: ${path:-no image chosen} not found"
+            elif [ "$what" = pmos ]; then
+                # postmarketOS (pmos/: its own packages, OpenRC and the
+                # console): started as the Sailfish image is, by stage 1
+                [ -f /mnt/ipod/postmarketOS/pmos.sqfs ] && go_os postmarketOS/pmos.sqfs
+                missing="postmarketOS: postmarketOS/pmos.sqfs not found"
             else
                 [ -f /mnt/ipod/Sailfish/sailfish.sqfs ] && go_os Sailfish/sailfish.sqfs
                 missing="Sailfish: Sailfish/sailfish.sqfs not found"
@@ -126,7 +146,7 @@ case "$what" in
         # what the Linux home's init sets up for its programs, then Chat alone
         mkdir -p /dev/pts && mount -t devpts devpts /dev/pts 2>/dev/null
         hostname ipod-nano
-        [ -b /dev/nanda ] && mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod 2>/dev/null
+        mount_ipod 2>/dev/null
         echo "nano7-boot: chat: starting, no Linux home" > /dev/hvc0
         trap 'reboot -f' TERM
         trap 'poweroff -f' USR2
@@ -148,7 +168,7 @@ case "$what" in
         # stays in the status lines until then.
         mkdir -p /dev/pts && mount -t devpts devpts /dev/pts 2>/dev/null
         hostname ipod-nano
-        [ -b /dev/nanda ] && mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod 2>/dev/null
+        mount_ipod 2>/dev/null
         trap 'reboot -f' TERM
         trap 'poweroff -f' USR2
         if [ -f /mnt/ipod/webOS/webos.sh ] && [ -f /etc/nano-shrc ]; then
@@ -165,6 +185,27 @@ case "$what" in
         umount /mnt/ipod 2>/dev/null
         echo "nano7-boot: $missing; Linux home instead" > /dev/hvc0
         ;;
+    templeos)
+        # The TempleOS tile: what the Linux tile sets up, then TempleOS's own
+        # script (TempleOS/templeos.sh from the TempleOS kit), which runs
+        # QEMU with the iPod's display. Hold Home 2 s to leave, as everywhere;
+        # if it stops, its reason stays in the status lines until then.
+        mkdir -p /dev/pts && mount -t devpts devpts /dev/pts 2>/dev/null
+        hostname ipod-nano
+        mount_ipod 2>/dev/null
+        trap 'reboot -f' TERM
+        trap 'poweroff -f' USR2
+        if [ -f /mnt/ipod/TempleOS/templeos.sh ]; then
+            echo "nano7-boot: templeos: starting, no Linux home" > /dev/hvc0
+            cd /root
+            HOME=/root sh /mnt/ipod/TempleOS/templeos.sh </dev/null >/dev/hvc0 2>&1
+            echo "nano7-boot: templeos.sh ended ($?)" > /dev/hvc0
+            while :; do sleep 60; done
+        fi
+        missing="TempleOS: TempleOS/templeos.sh not found (copy the TempleOS kit)"
+        umount /mnt/ipod 2>/dev/null
+        echo "nano7-boot: $missing; Linux home instead" > /dev/hvc0
+        ;;
     linux)
         # The Linux tile (kit-11): busybox's shell on the iPod's screen with
         # term's keyboard, after a hello (/etc/nano-shrc: the kernel, the CPU,
@@ -175,7 +216,7 @@ case "$what" in
         if [ -f /etc/nano-shrc ]; then
             mkdir -p /dev/pts && mount -t devpts devpts /dev/pts 2>/dev/null
             hostname ipod-nano
-            [ -b /dev/nanda ] && mount -t vfat -o ro,iocharset=utf8 /dev/nanda /mnt/ipod 2>/dev/null
+            mount_ipod 2>/dev/null
             echo "nano7-boot: linux: a shell on the screen, no Linux home" > /dev/hvc0
             trap 'reboot -f' TERM
             trap 'poweroff -f' USR2

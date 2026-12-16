@@ -22,7 +22,7 @@
 #   and the other files this kit's SHA256SUMS.txt;
 # - there is room on the iPod.
 # Each file it replaces is first copied to
-# ~/nano7-tests/ipod-originals/webos-5/<time>/ and checked (each webOS kit
+# ~/nano7-tests/ipod-originals/webos-7/<time>/ and checked (each webOS kit
 # keeps its own record, so --undo puts back what the one before left; up
 # to webos-3 the record was ipod-originals/webos/). Each new file is
 # copied under a temporary name, read back and checked.
@@ -41,7 +41,7 @@ ISUMS="$KIT/images/BUILT-SHA256SUMS.txt"
 KSUMS="$KIT/SHA256SUMS.txt"
 FSUMS="$KIT/tiles-SHA256SUMS.txt"
 ORIG=${IPOD_ORIGINALS:-$HOME/nano7-tests/ipod-originals}
-NAME=webos-5
+NAME=webos-7
 SAVE_TOP=$ORIG/$NAME
 RECORD="$SAVE_TOP/last-copy.txt"
 FILES="webOS/webos.sh webOS/touchhid webOS/fbshim.so webOS/fbscale webOS/webos.sqfs webOS/wallpaper.png
@@ -119,6 +119,9 @@ fi
 [ -d "$VOL/Apps" ] || die "no iPod with NanoApps at $VOL (no Apps folder). Put it in Disk Mode and wait until it shows as a disk (Finder, or your file manager on Linux)."
 if [ "${IPOD_TEST_DIR:-0}" != 1 ]; then
 	mp=$(df -P "$VOL" | awk 'NR == 2 { for (i = 1; i <= 5; i++) $i = ""; sub(/^ +/, ""); print }')
+	# macOS paths ignore case: /Volumes/IPOD also finds an iPod named "iPod"
+	# (Mac-formatted, HFS+); go on with the name it is mounted as
+	[ "$mp" != "$VOL" ] && [ "$mp" -ef "$VOL" ] && VOL=$mp
 	[ "$mp" = "$VOL" ] || die "$VOL is not a mounted disk"
 fi
 echo "iPod:    $VOL"

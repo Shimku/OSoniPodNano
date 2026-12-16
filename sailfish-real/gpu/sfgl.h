@@ -20,6 +20,16 @@
 #ifndef SFGL_H
 #define SFGL_H
 
+#ifdef SF_ANDROID
+/* Firefox OS (firefoxos/gpu): built without the NDK, against the few
+ * declarations of Android's C library it uses. Android 4.0's linker has no
+ * thread-local storage: b2g draws from one thread, so plain globals */
+#include "bionic.h"
+#define SF_TLS
+#ifndef SF_GECKO
+#define SF_GECKO 1	/* Gecko's conventions (gl.c) */
+#endif
+#else
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -35,6 +45,8 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#define SF_TLS __thread
+#endif
 
 #define SF_EXPORT __attribute__((visibility("default")))
 
@@ -419,6 +431,9 @@ void sf_scene_begin(void);
 void sf_scene_save(void);	/* an FBO's scene while the window's waits */
 void sf_scene_restore(void);
 void sf_scene_tris(const struct sf_dstate *d, const struct sf_vtx *v, int ntri);
+/* the current scene's positions times s from now on (1 at sf_scene_begin):
+ * an FBO larger than the GPU's targets drawn smaller (gl.c, SF_GECKO) */
+void sf_scene_scale(float s);
 int sf_scene_words(void);
 /* to the panel (target 0, the screen taken over) or a buffer object
  * (bo handle, stride in bytes, fmt 0xe ARGB8888 / 1 RGB565) */
@@ -462,6 +477,9 @@ struct sf_tex {
 	/* drawn into by a framebuffer object: the GPU copy is re-made from it */
 	struct sf_fbo *fbo;
 	int fbo_dirty;
+	/* the picture's size in the GPU copy when it is not w x h (made from an
+	 * FBO drawn smaller), else 0 */
+	int gw, gh;
 };
 struct sf_rb {			/* renderbuffer: only its size matters */
 	GLuint name;
@@ -472,7 +490,8 @@ struct sf_fbo {
 	GLuint name;
 	GLuint color_tex, color_rb, depth_rb;
 	struct sf_gmem target;	/* linear ARGB8888 the GPU draws into */
-	int w, h;
+	int w, h;		/* the target's size */
+	float scale;		/* the target to the texture's size: 1, or less (SF_GECKO) */
 	int drawn;		/* drawn since its texture was last made */
 	/* all it holds is this texture drawn 1:1 (Qt growing a glyph cache:
 	 * the old one drawn in, then copied to the new one), 0 when not:
@@ -522,6 +541,7 @@ struct sf_prog {
 	int u_amin, u_amax, u_hlc, u_hla, u_wpo, u_ratio, u_galpha, u_gsizeinv, u_ssizeinv, u_off2;
 	int u_center, u_border, u_sigma, u_bright, u_dash, u_size;
 	int u_slope, u_dir, u_cfac, u_cmin, u_cmax;	/* Silica's opacity ramp */
+	int u_quad, u_layer, u_rto;	/* Gecko's layers: quad and layer transforms, render target offset */
 	int a_pos, a_tc, a_color, a_order, a_offset;
 	int deleted;
 };
@@ -532,7 +552,7 @@ int sf_prog_parse(struct sf_prog *p, const char *vs, const char *fs);
 
 /* vertex kinds and fragment kinds (prog.c) */
 enum { SF_V_UNKNOWN, SF_V_VCOLOR, SF_V_TEX, SF_V_DFTEXT, SF_V_SMOOTH, SF_V_BLIT, SF_V_EFFECT,
-       SF_V_GLASSHL, SF_V_TEXSO, SF_V_OFFRATIO, SF_V_GLOW, SF_V_RAMP };
+       SF_V_GLASSHL, SF_V_TEXSO, SF_V_OFFRATIO, SF_V_GLOW, SF_V_RAMP, SF_V_GECKO };
 enum { SF_F_UNKNOWN, SF_F_VCOLOR, SF_F_TEX, SF_F_TEX_OP, SF_F_TEX_RGB_OP, SF_F_DFTEXT,
        SF_F_COLORIZE, SF_F_GLASS2, SF_F_GLASS3, SF_F_GLOW, SF_F_UCOLOR, SF_F_TEXMASK,
        SF_F_GLASS2_1 /* SF_F_GLASS2 without the opacity: alpha 1 */, SF_F_RAMP };

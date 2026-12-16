@@ -20,6 +20,19 @@
 #include <linux/of_address.h>
 
 static struct fb_info *info;
+
+/*
+ * Firefox OS 1.0's software drawing (widget/gonk/Framebuffer.cpp) maps two
+ * frames, draws into one and flips with FBIOPUT_VSCREENINFO's yoffset, as on
+ * the double-buffered framebuffers of its phones; with one frame here its
+ * second was past the end of the map (SIGSEGV, NanoEmu, 12 Dec). frames=2
+ * (before enable) gives the map room for two. The flip itself is not
+ * needed: after each one it copies the new frame into the other, so frame 0
+ * always holds the latest picture and the panel keeps showing frame 0.
+ * Android stays at 1 (its gralloc then never flips either).
+ */
+static int frames = 1;
+module_param(frames, int, 0644);
 static void __iomem *hw;
 static u32 hw_stride;
 
@@ -148,7 +161,7 @@ static int fb565_start(void)
 	hw = ioremap_wc(res.start, resource_size(&res));
 	if (!hw)
 		return -ENOMEM;
-	len = PAGE_ALIGN(w * h * 2);
+	len = PAGE_ALIGN(w * h * 2 * clamp(frames, 1, 2));
 	buf = alloc_pages_exact(len, GFP_KERNEL | __GFP_ZERO);
 	info = framebuffer_alloc(0, NULL);
 	if (!buf || !info) {
@@ -172,7 +185,7 @@ static int fb565_start(void)
 	info->var.activate = FB_ACTIVATE_NOW;
 	info->var.vmode = FB_VMODE_NONINTERLACED;
 	info->screen_buffer = buf;
-	nano7_fb565 = (struct nano7_fb565){ buf, virt_to_phys(buf), len, w, h };
+	nano7_fb565 = (struct nano7_fb565){ buf, virt_to_phys(buf), PAGE_ALIGN(w * h * 2), w, h };
 	info->screen_size = len;
 	info->fbops = &fb565_ops;
 	info->pseudo_palette = palette;

@@ -1,8 +1,8 @@
 @NAME@
 ==================
 
-Android 1.6 to 5.0, Sailfish OS, webOS, a chatbot and Linux for the iPod
-nano 7G. https://github.com/Shimku/OSoniPodNano
+Android 1.6 to 5.0, Firefox OS, Sailfish OS, webOS, postmarketOS,
+TempleOS, a chatbot and Linux for the iPod nano 7G. https://github.com/Shimku/OSoniPodNano
 
 You need an iPod nano 7G with NanoApps (by NanoApps' own steps or with
 nano7kit) and a Mac or a Linux computer. Use at your own risk: read the
@@ -27,14 +27,19 @@ first: run conda deactivate, then the script again.
    On Linux without shasum, use sha256sum -c SHA256SUMS.txt instead.
    Nothing may print before UNPACK_DONE.
 
-2. Make the images on your computer, from Google's, Jolla's and Palm's own
-   downloads (each checked against known SHA-256 sums; none of their files
-   are in this release). Each is optional, and you can name only the
-   Android versions you want:
+2. Make the images on your computer, from Google's, Mozilla's, Jolla's,
+   Palm's and postmarketOS's own downloads (each checked against known
+   SHA-256 sums; none of their files are in this release). Each is
+   optional, and you can name only the Android versions you want:
      @ANDROID@/README.txt, steps 1 and 2
+     @FIREFOX@/README.txt, step 1 (after @ANDROID@'s Android 4.0:
+       Firefox OS runs on its lower half)
      @SFOS@/README.txt, steps 1 and 2 (and "THE WALLPAPER" to pick
        another of Jolla's ambiences than Origami)
      @WEBOS@/README.txt, step 1
+     @PMOS@/README.txt, step 1
+   TempleOS needs no step here: its image is in @TEMPLE@ (TempleOS is
+   public domain).
 
 3. Copy to the iPod (Disk Mode), in this order, each with --check first:
      @TILES@/README.txt, "INSTALL" (all the tiles, or --only the ones you
@@ -42,6 +47,9 @@ first: run conda deactivate, then the script again.
      @ANDROID@/README.txt, step 3
      @SFOS@/README.txt, step 3
      @WEBOS@/README.txt, step 2
+     @FIREFOX@/README.txt, step 2
+     @PMOS@/README.txt, step 2
+     @TEMPLE@/README.txt, "COPY"
    With nano7kit, back up first (./start nabase backup). Without it, the
    copy scripts go on: every file they replace is saved first.
    The tiles' copy also writes iOS/timezone (your computer's time zone, for
@@ -54,8 +62,9 @@ first: run conda deactivate, then the script again.
    iPod: @SAVE@/README.txt. It is off unless you copy it.
 
 5. Eject the iPod: sh @TILES@/eject-ipod.sh (or Finder, or your file
-   manager). Its Home Screen has Android, Sailfish, webOS, Chat and Linux
-   tiles. Hold Home for 2 seconds to get back to the iPod.
+   manager). Its Home Screen has Android, Firefox OS, Sailfish, webOS,
+   postmarketOS, TempleOS, Chat and Linux tiles (the ones you copied). Hold Home for 2 seconds to get back to the iPod.
 
 To take it all off: each folder's copy script with --undo, newest first
-(@SAVE@, @WEBOS@, @SFOS@, @ANDROID@, then @TILES@).
+(@TEMPLE@, @PMOS@, @FIREFOX@, @SAVE@, @WEBOS@, @SFOS@, @ANDROID@, then
+@TILES@).

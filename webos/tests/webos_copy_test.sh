@@ -15,6 +15,8 @@ V="$T/ipod"; O="$T/orig"; B="$T/backups"
 mkdir -p "$V/iOS" "$V/Apps" "$O"
 cp "$LB" "$V/iOS/linux.bin"
 K="$T/kit"; cp -r "$KIT" "$K"; rm -rf "$K/images"
+# the kit's own record name (copy-webos.sh's NAME=, webos-5 on)
+KN=$(sed -n 's/^NAME=//p' "$K/copy-webos.sh")
 export IPOD_ORIGINALS="$O" NABASE_BACKUPS="$B" IPOD_TEST_DIR=1
 SH=${SH:-sh}
 run() { $SH "$K/copy-webos.sh" "$@" > "$T/out" 2>&1; }
@@ -63,8 +65,8 @@ run --undo; grep -q WEBOS_UNDO_OK "$T/out" && [ ! -d "$V/webOS" ] && [ ! -d "$V/
 	ok "--undo takes all nine and their folders away (Apps stays)" || { bad "undo"; cat "$T/out"; }
 run --undo; grep -q "nothing to undo" "$T/out" && ok "second --undo does nothing" || bad "second undo"
 # 9 an older start script there: kept on this computer, put back by --undo
-mkdir -p "$V/webOS"; echo "old script" > "$V/webOS/webos.sh"; OLDS=$(sha "$V/webOS/webos.sh"); rm -rf "$O/webos-5"
-run; S=$(ls -d "$O"/webos-5/2*/ | head -1)
+mkdir -p "$V/webOS"; echo "old script" > "$V/webOS/webos.sh"; OLDS=$(sha "$V/webOS/webos.sh"); rm -rf "$O/$KN"
+run; S=$(ls -d "$O/$KN"/2*/ | head -1)
 [ "$(sha "$S/webOS/webos.sh")" = "$OLDS" ] && grep -q "kept     webOS/webos.sh" "$T/out" && ok "keeps the iPod's older file on this computer" || { bad "kept copy"; cat "$T/out"; }
 # 10 undo leaves a file it did not copy
 echo other > "$V/webOS/fbscale"; run --undo
@@ -91,8 +93,8 @@ for f in manifest.napp app.hbapp icon.bin; do cp "$K/iPod/Apps/webOS.nanoapp/$f"
 cp "$K/images/iPod/webOS/webos.sqfs" "$V/webOS/webos.sqfs"
 printf 'made 20261210-1130\nipod %s\nsaved-in %s\n' "$V" "$O/webos-4/20261210-1130" > "$O/webos-4/last-copy.txt"
 before=$(cd "$V" && find . -type f | LC_ALL=C sort | while read -r f; do echo "$(sha "$f") $f"; done)
-run; grep -q WEBOS_COPY_OK "$T/out" && grep -q "kept     webOS/fbshim.so" "$T/out" && grep -q "^same     Apps/webOS.nanoapp/icon.bin" "$T/out" && [ -f "$O/webos-5/last-copy.txt" ] &&
-	ok "over webos-4: its files kept in webos-5's own record, the same tile left" || { bad "over webos-4"; cat "$T/out"; }
+run; grep -q WEBOS_COPY_OK "$T/out" && grep -q "kept     webOS/fbshim.so" "$T/out" && grep -q "^same     Apps/webOS.nanoapp/icon.bin" "$T/out" && [ -f "$O/$KN/last-copy.txt" ] &&
+	ok "over webos-4: its files kept in $KN's own record, the same tile left" || { bad "over webos-4"; cat "$T/out"; }
 run --undo; after=$(cd "$V" && find . -type f | LC_ALL=C sort | while read -r f; do echo "$(sha "$f") $f"; done)
 [ "$before" = "$after" ] && [ -f "$O/webos-4/last-copy.txt" ] && ok "--undo after it: exactly webos-4's files again, its record untouched" || { bad "undo over webos-4"; echo "$after"; cat "$T/out"; }
 # 13 nothing of one system in the scripts a person runs (a Mac or Linux)

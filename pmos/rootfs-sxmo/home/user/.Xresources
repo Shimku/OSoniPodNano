@@ -1,0 +1,8 @@
+! configversion: 7bff124b2de16292fe6e7a7e5d3322ae
+! Sxmo on the iPod nano (OSoniPodNano): font sizes for its 240 x 432 screen
+! at 72 dots an inch (the version line above is the one Sxmo checks, so its
+! first start keeps this file)
+dmenu.font: Sxmo:size=14
+dwm.font: Sxmo:size=16
+st.font: Sxmo:size=9
+svkbd.font: Sxmo:size=13

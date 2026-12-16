@@ -1,10 +1,13 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# Put the OS tiles kit (os-tiles-19) together from what was built:
+# Put the OS tiles kit (os-tiles-22) together from what was built:
 #   iOS/linux.bin   make os-tiles (build/os/linux-os.bin: Android,
 #                   Sailfish, Chat and the Linux shell only, the 62 MB level)
 #   Apps/*.nanoapp  NanoApps claude/os-tiles: ./start package ios, android,
-#                   sailfish, chat, linux (build/packages/*.zip)
+#                   firefoxos, sailfish, chat, linux (build/packages/*.zip;
+#                   Firefox OS's "Firefox OS.nanoapp" goes in as
+#                   FirefoxOS.nanoapp: the copy scripts take no spaces, and
+#                   the Home Screen's label is the app's own)
 #   Apps/Data/TinyTalk/TINYTALK2.BIN  Chat's TinyTalk 2 model
 #                   (tools/tinytalk2.py fetch + convert; CC BY-NC-SA 4.0,
 #                   so its README.txt with the credit goes next to it)
@@ -22,14 +25,14 @@ KITSRC=$(cd "$(dirname "$0")" && pwd)
 [ -f "$BIN" ] || { echo "no $BIN"; exit 1; }
 [ -f "$TT" ] || { echo "no $TT (tools/tinytalk2.py fetch, then convert)"; exit 1; }
 head -c 4 "$TT" | grep -q TTK2 || { echo "$TT is not a TTK2 file"; exit 1; }
-for a in android sailfish chat linux; do
+for a in android firefoxos sailfish chat linux; do
 	[ -f "$PKG/$a.zip" ] || { echo "no $PKG/$a.zip (./start package $a in NanoApps)"; exit 1; }
 done
 # ios.zip is optional and left out of the public download: the tiles do not
 # need the iOS app, and a person's own (nfzerox's, newer than this branch)
 # must stay as it is. With ios.zip the kit carries it for an iPod whose iOS
 # app still has the old Linux row of the first kits.
-APPS="android sailfish chat linux"; NAMES="Android Sailfish Chat Linux"
+APPS="android firefoxos sailfish chat linux"; NAMES="Android FirefoxOS Sailfish Chat Linux"
 [ -f "$PKG/ios.zip" ] && { APPS="ios $APPS"; NAMES="iOS $NAMES"; }
 [ ! -e "$OUT" ] || { echo "$OUT exists; pick a new folder"; exit 1; }
 mkdir -p "$OUT/iPod/iOS" "$OUT/iPod/Apps/Data/TinyTalk"
@@ -39,6 +42,7 @@ cp "$KITSRC/tinytalk2-README.txt" "$OUT/iPod/Apps/Data/TinyTalk/README.txt"
 for a in $APPS; do
 	unzip -q "$PKG/$a.zip" -d "$OUT/iPod/Apps"
 done
+mv "$OUT/iPod/Apps/Firefox OS.nanoapp" "$OUT/iPod/Apps/FirefoxOS.nanoapp"
 for n in $NAMES; do
 	[ -f "$OUT/iPod/Apps/$n.nanoapp/app.hbapp" ] || { echo "the packages have no $n.nanoapp/app.hbapp"; exit 1; }
 done

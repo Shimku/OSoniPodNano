@@ -1,14 +1,15 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# The OS tiles kit (os-tiles-19): plain file copies onto the iPod's disk in
+# The OS tiles kit (os-tiles-22): plain file copies onto the iPod's disk in
 # Disk Mode, nothing else. No firmware, no install, no restore.
 #
-#   sh copy-os-tiles.sh                copy all four Home tiles (Android,
-#                                      Sailfish, Chat, Linux), Chat's
+#   sh copy-os-tiles.sh                copy all five Home tiles (Android,
+#                                      Firefox OS, Sailfish, Chat, Linux), Chat's
 #                                      TinyTalk 2 model and iOS/linux.bin,
 #                                      the Linux that every tile starts
 #   sh copy-os-tiles.sh --only LIST    only these tiles, a comma list of
-#                                      android, sailfish, chat and linux
+#                                      android, firefoxos, sailfish, chat
+#                                      and linux
 #                                      (plus iOS/linux.bin; Chat's model
 #                                      only with chat). Run it again later
 #                                      to add the ones you left out.
@@ -25,13 +26,14 @@
 # - every file to copy matches its check number (SHA256SUMS.txt here);
 # - there is room on the iPod.
 # Every file it replaces is first saved to
-# ~/nano7-tests/ipod-originals/os-tiles-19/<time>/ and checked; every file it
+# ~/nano7-tests/ipod-originals/os-tiles-22/<time>/ and checked; every file it
 # copies is read back and checked. It also takes away what the first tiles
 # kit left that no longer belongs: iOS/.boot-once, saved first like
 # everything else. (os-tiles-2 to 10 also took away that kit's Linux tile;
 # since os-tiles-11 the Linux tile is this kit's own: a Linux shell.)
-# Android and Sailfish images are not in this kit: the ones already in the
-# Android and Sailfish folders are used. A second copy adds only what the
+# Android, Firefox OS and Sailfish images are not in this kit: the ones
+# already in the Android and Sailfish folders are used (Firefox OS's is
+# Android/android-firefoxos.sqfs: Gonk is Android 4.0's lower half). A second copy adds only what the
 # first one left out (--only): what this kit already copied stays as it is,
 # and --undo still puts back everything as it was before the first copy.
 # A kit with an iOS app in it replaces the iPod's iOS app only if there is
@@ -41,8 +43,8 @@
 # IPOD_TEST_DIR=1 (accept a plain folder as the iPod), IPOD_FREE_KB.
 set -u
 
-NAME=os-tiles-19
-TAG=OSTILES19
+NAME=os-tiles-22
+TAG=OSTILES22
 KIT=$(cd "$(dirname "$0")" && pwd)
 SUMS="$KIT/SHA256SUMS.txt"
 ORIG=${IPOD_ORIGINALS:-$HOME/nano7-tests/ipod-originals}
@@ -114,17 +116,18 @@ if [ $MODE = undo ] && [ -n "$ONLY" ]; then
 	exit 2
 fi
 # the tiles picked (--only), each with the iPod paths that belong to it
-PICK="android sailfish chat linux"
+PICK="android firefoxos sailfish chat linux"
 PRE=
 if [ -n "$ONLY" ]; then
 	PICK=
 	for w in $(echo "$ONLY" | tr ',' ' '); do
 		case "$w" in
 		android) PRE="$PRE Apps/Android.nanoapp/" ;;
+		firefoxos) PRE="$PRE Apps/FirefoxOS.nanoapp/" ;;
 		sailfish) PRE="$PRE Apps/Sailfish.nanoapp/" ;;
 		chat) PRE="$PRE Apps/Chat.nanoapp/ Apps/Data/TinyTalk/" ;;
 		linux) PRE="$PRE Apps/Linux.nanoapp/" ;;
-		*) echo "--only: no tile called \"$w\" (the tiles: android, sailfish, chat, linux)"; exit 2 ;;
+		*) echo "--only: no tile called \"$w\" (the tiles: android, firefoxos, sailfish, chat, linux)"; exit 2 ;;
 		esac
 		case " $PICK " in *" $w "*) ;; *) PICK="${PICK:+$PICK }$w" ;; esac
 	done
@@ -182,6 +185,9 @@ fi
 [ -d "$VOL/Apps" ] || die "no iPod with NanoApps at $VOL (no Apps folder). Put it in Disk Mode and wait until the computer shows it (Finder, or the file manager on Linux)."
 if [ "${IPOD_TEST_DIR:-0}" != 1 ]; then
 	mp=$(df -P "$VOL" | awk 'NR == 2 { for (i = 1; i <= 5; i++) $i = ""; sub(/^ +/, ""); print }')
+	# macOS paths ignore case: /Volumes/IPOD also finds an iPod named "iPod"
+	# (Mac-formatted, HFS+); go on with the name it is mounted as
+	[ "$mp" != "$VOL" ] && [ "$mp" -ef "$VOL" ] && VOL=$mp
 	[ "$mp" = "$VOL" ] || die "$VOL is not a mounted disk"
 fi
 echo "iPod:    $VOL"
@@ -189,7 +195,7 @@ echo "iPod:    $VOL"
 # that is there: an iPod with NanoApps but no iOS port gets no iOS tile
 if [ ! -d "$VOL/Apps/iOS.nanoapp" ] && echo "$LIST" | grep -q ' Apps/iOS\.nanoapp/'; then
 	LIST=$(echo "$LIST" | grep -v ' Apps/iOS\.nanoapp/')
-	echo "iOS app: not on this iPod, so not added (the four OS tiles do not need it)"
+	echo "iOS app: not on this iPod, so not added (the OS tiles do not need it)"
 fi
 [ -n "$LAST" ] && echo "Backup:  $(dirname "$LAST")"
 [ -n "$ONLY" ] && echo "Tiles:   $(echo "$PICK" | sed 's/ /, /g') (and iOS/linux.bin, which every tile starts)"
@@ -209,7 +215,11 @@ if [ "$MODE" = check ]; then
 	n=0
 	for f in "$VOL"/Android/android*.sqfs; do
 		[ -f "$f" ] || continue
-		n=$((n + 1)); echo "  Android/$(basename "$f")   the Android tile lists it"
+		n=$((n + 1))
+		case "$(basename "$f" | tr 'A-Z' 'a-z')" in
+		android-firefoxos.sqfs) echo "  Android/$(basename "$f")   the Firefox OS tile starts it" ;;
+		*) echo "  Android/$(basename "$f")   the Android tile lists it" ;;
+		esac
 	done
 	[ $n -gt 0 ] || echo "  (no Android image in Android/: the Android tile will say so)"
 	if [ -f "$VOL/Sailfish/sailfish.sqfs" ]; then echo "  Sailfish/sailfish.sqfs            the Sailfish tile starts it"
@@ -240,7 +250,7 @@ if [ "$MODE" = undo ]; then
 		esac
 	done < "$RECORD"
 	[ $bad = 0 ] || die "some files could not be put back (above); the saved copies are in $SAVE"
-	for d in Android Sailfish Chat Linux; do
+	for d in Android FirefoxOS Sailfish Chat Linux; do
 		rmdir "$VOL/Apps/$d.nanoapp" 2>/dev/null && echo "  Apps/$d.nanoapp: taken away (was not there before)"
 	done
 	for d in Apps/Data/TinyTalk Apps/Data; do
@@ -338,6 +348,7 @@ echo "Done. Eject the iPod (sh $(dirname "$0")/eject-ipod.sh, or Finder or the f
 for w in $PICK; do
 	case "$w" in
 	android) echo "  Android: pick a version (or it starts the only one); the images come from the Android kit" ;;
+	firefoxos) echo "  Firefox OS: starts Firefox OS; its image comes from the Firefox OS kit" ;;
 	sailfish) echo "  Sailfish: starts Sailfish OS; its image comes from the Sailfish kit" ;;
 	chat) echo "  Chat: starts at once" ;;
 	linux) echo "  Linux: starts at once" ;;

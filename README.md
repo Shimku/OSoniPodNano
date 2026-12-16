@@ -1,12 +1,13 @@
 # OSoniPodNano
 
-**Android, Sailfish OS, webOS, Linux and a chatbot on the iPod nano 7th generation.**
+**Android, Firefox OS, Sailfish OS, webOS, postmarketOS, TempleOS, Linux and a chatbot on the iPod nano 7th generation.**
 
 ![Android on iPod nano 7](docs/banners/android-on-ipod-nano.png)
 
 World's smallest Android device? It weighs 31 grams and has 64 MB of RAM
 and a 240 x 432 screen. OSoniPodNano turns it into a tiny computer: seven versions of Android,
-from 1.6 Donut to 5.0 Lollipop, Jolla's Sailfish OS, Palm's webOS, and a Linux shell. How elegant! Hold Home for 2 seconds and
+from 1.6 Donut to 5.0 Lollipop, Mozilla's Firefox OS, Jolla's Sailfish OS, Palm's webOS, postmarketOS,
+Terry A. Davis's TempleOS and a Linux shell. How elegant! Hold Home for 2 seconds and
 you're back to your music on the usual iPod OS.
 
 Contributions are welcome! See [Contributing](#contributing) and join the
@@ -27,10 +28,16 @@ Pick what you want. You don't have to install all of it.
   gestures, lock screen, Settings and Calculator.
 - **webOS** 1.4.5 from the Palm Pixi, built from Palm's own webOS Doctor, with its cards,
   launcher, Phone, Clock and Calculator.
+- **Firefox OS** 1.0, Mozilla's phone system from 2013, built from Mozilla's own archive, with
+  its lock screen, home screen, Browser, Gallery, Music, Calendar and Settings.
+- **postmarketOS** 26.12 (now called Nura), the Linux distribution for old phones, built from its
+  own packages: its console with a touch keyboard, plus fastfetch, htop and nano.
+- **TempleOS** 5.03, Terry A. Davis's own operating system, in a PC that QEMU emulates on the
+  iPod, with 14 of Terry's games ready to start.
 - **Chat**: TinyTalk 2, a small language model that answers on the iPod with no network.
 - **Linux**: a shell with an on-screen keyboard.
 
-You can install just Android, just Chat or all five tiles, and for Android you pick the
+You can install just Android, just Chat or all eight tiles, and for Android you pick the
 versions too. It all lives next to your music, and next to
 [iOSOniPodNano](https://github.com/nfzerox/iOSOniPodNano) if you want iOS too.
 
@@ -63,6 +70,8 @@ Timed on my iPod nano 7G (CPU at 684 MHz), from the tap on the tile:
 | Android 5.0 | about 10 min | slow: a minute or so to open an app |
 | Sailfish OS | about 1 min 30 s | responsive, apps open quickly |
 | webOS | about 5 min 30 s | fairly snappy, apps open in seconds |
+| Firefox OS | about 1 min 30 s | snappy |
+| postmarketOS | about 40 s | its console and keyboard work fine |
 | Chat | a few seconds | 2 to 3 tokens a second |
 
 The nano's GPU (a PowerVR MBX Lite) now has its own Linux driver, and you switch it on with one
@@ -81,6 +90,13 @@ in small pieces.
   locks it, and Home takes you to the home screen.
 - **webOS:** Home opens the card view, Play/Pause is Back, and Power turns the screen off. Drag
   the lock up to unlock.
+- **Firefox OS:** Home is Home, Power locks the screen (hold it for the power menu), Play plays or
+  pauses Music, and the volume buttons set the volume.
+- **postmarketOS:** hold the iPod on its side. Play is Enter, and the volume buttons page up and
+  down.
+- **TempleOS:** hold the iPod on its side. Touch is the mouse, like a laptop's trackpad, and a PC
+  keyboard sits on the screen. Home or Power hides and shows the keyboard, the volume buttons
+  zoom, and Play is Enter.
 - **Everywhere:** hold Home for 2 seconds to go back to the iPod.
 
 ## Your own apps
@@ -139,6 +155,61 @@ webOS Doctor (the Internet Archive still has it). You get the cards, the launche
 Calculator and Help. Apps that need a network or webOS's Java services are left out, since the
 nano has no network and the Java services don't fit in 64 MB.
 
+## Firefox OS
+
+<p>
+  <img src="docs/screens/firefoxos-lock.png" width="130" alt="Firefox OS lock screen">
+  <img src="docs/screens/firefoxos-home.png" width="130" alt="Firefox OS home screen with its dock">
+  <img src="docs/screens/firefoxos-settings.png" width="130" alt="Firefox OS Settings">
+  <img src="docs/screens/firefoxos-gallery.png" width="130" alt="Firefox OS Gallery showing a picture from the iPod">
+  <img src="docs/screens/firefoxos-music.png" width="130" alt="Firefox OS Music playing a song">
+</p>
+
+Firefox OS 1.0 is Mozilla's phone system as it was in February 2013: its engine (Gecko 18) and
+its apps (Gaia). Firefox OS ran on Gonk, the lower half of Android, so here it runs on the lower
+half of the Android 4.0 image. The kit builds it on your computer from Mozilla's own archive.
+You get the lock screen, the home screen, Browser, Gallery, Music, Calendar and Settings, and it
+has its own tile. Put pictures and songs in the iPod's `Firefox OS` folder and Gallery and Music
+find them.
+
+## postmarketOS
+
+<p>
+  <img src="docs/screens/pmos-console.png" width="400" alt="postmarketOS console with fastfetch and the buffyboard keyboard">
+  <img src="docs/screens/pmos-htop.png" width="400" alt="htop on postmarketOS">
+</p>
+
+postmarketOS is the Linux distribution that keeps old phones going, and since 26.12 it calls
+itself Nura. The kit builds it on your computer from postmarketOS's and Alpine's own packages,
+checked by their signatures. You get its console with buffyboard, postmarketOS's touch keyboard
+(rebuilt with a smaller font so its keys fit the nano), OpenRC and apk, plus fastfetch, htop and
+nano to try. You're logged in, and `sudo` needs no password.
+
+## TempleOS
+
+<p>
+  <img src="docs/screens/templeos-start.png" width="400" alt="TempleOS start screen with the games list">
+  <img src="docs/screens/templeos-personal-menu.png" width="400" alt="TempleOS personal menu with Terry's game pictures">
+  <img src="docs/screens/templeos-varoom.png" width="400" alt="Varoom, Terry's 3D racing game">
+  <img src="docs/screens/templeos-lines.png" width="400" alt="TempleOS Lines demo">
+</p>
+
+TempleOS 5.03 is Terry A. Davis's own operating system, from its unchanged CD. There's no ARM
+TempleOS, so it runs in a 64-bit PC that QEMU emulates on the iPod's CPU, saved at TempleOS's
+command line so it doesn't have to compile itself at every start. TempleOS is public domain, so
+its image comes ready in the kit. Things to try:
+
+- The start screen lists 14 of Terry's games, from FlapBat to the 3D Varoom. Tap one, or type
+  its name and a semicolon (`FlapBat;`). Shift Esc ends a game.
+- fn, then F7, asks God for a word, the way Terry did.
+- `Type("::/Doc/Charter.DD");` prints Terry's charter for TempleOS, and
+  `ExeFile("::/Demo/Graphics/Lines.HC");` fills the screen with coloured lines.
+- Code runs straight from the prompt: `"Hello from an iPod nano!\n";`
+
+On my iPod TempleOS draws 5 to 8 frames a second and typing is fine. Its games are slow, though,
+at 2 frames a second at best and under 1 for the 3D ones, since every frame is TempleOS's own
+drawing code translated from x86 for the iPod's ARM CPU.
+
 ## Chat and Linux
 
 <p>
@@ -168,13 +239,15 @@ run in the emulator so far. See
 - **iPod:** a nano 7G with NanoApps, installed with
   [NanoApps' own steps](https://github.com/nfzerox/NanoApps#download-and-install-nanoapps) or
   with [nano7kit](https://github.com/Shimku/nano7kit). I tested on one Mid-2015 model that also
-  has iOSOniPodNano.
-- **A Mac or Linux:** the kit builds the Android, Sailfish and webOS images on your computer
-  from Google's, Jolla's and Palm's own downloads, and checks each one against a known SHA-256.
-  None of their files are in this repo or the kit. On Linux you need `python3` and `curl`, plus a
+  has iOSOniPodNano. Its disk can be Windows-formatted (FAT32) or Mac-formatted (HFS+); I've
+  tested HFS+ only in the emulator.
+- **A Mac or Linux:** the kit builds the Android, Firefox OS, Sailfish, webOS and postmarketOS
+  images on your computer from Google's, Mozilla's, Jolla's, Palm's and postmarketOS's own
+  downloads, and checks each one against a known SHA-256. None of their files are in this repo or
+  the kit. TempleOS is public domain, so its image comes in the kit. On Linux you need `python3` and `curl`, plus a
   C compiler, `make` and zlib's headers for the image tools. I tested the Linux install on Ubuntu
   22.04 and 24.04 (x64 and arm64) with a FAT32 disk standing in for the iPod, and the images came
-  out identical to the Mac ones. Nobody has tried it with a real iPod on Linux yet. NanoApps
+  out identical to the Mac ones. Actual process has not been done on Linux end-to-end, but it should work. NanoApps
   installs from Linux with its own `./start`.
 - **Risk:** the kit only copies files to the iPod in Disk Mode. It saves every file it replaces
   and can undo the copy. While a tile's system runs, the iPod's disk is read-only and changes
@@ -184,7 +257,7 @@ run in the emulator so far. See
 
 ## Install
 
-Download `OSoniPodNano-1.1.tar` from [Releases](https://github.com/Shimku/OSoniPodNano/releases)
+Download `OSoniPodNano-1.2.tar` from [Releases](https://github.com/Shimku/OSoniPodNano/releases)
 and follow `START-HERE.txt` inside. It's all Terminal commands. Each part has its own copy
 script with `--check` and `--undo`, so you can install only the parts you want and take any of
 them off again. To pick tiles, run `copy-os-tiles.sh --only android,chat`.
@@ -198,8 +271,11 @@ them off again. To pick tiles, run `copy-os-tiles.sh --only android,chat`.
 - webOS has no on-screen keyboard (webOS 1.4 used the Pixi's keys), and Sailfish has no sound.
 - No Wi-Fi or mobile data; the nano has neither. Bluetooth is in the kernel but untested.
 - Sound comes through the headphone socket (the nano has no speaker), kept at a quiet level.
-- The USB log (an empty `iOS/usblog` file) only works with Chat and Linux. Android froze with it
-  on and I haven't found out why yet, so Android and Sailfish ignore it.
+- Android, Firefox OS and Sailfish ignore the USB log (an empty `iOS/usblog` file): Android froze
+  with it on and I haven't found out why yet.
+- TempleOS's games are too slow to really play, and God's Bible passage (Shift F7) takes minutes.
+- Firefox OS's Clock app doesn't open.
+- postmarketOS is its console only, with no graphical desktop.
 - The screen stays on while Android runs.
 - Saving is for Android 1.6 to 4.4 only. Sailfish, webOS and Android 5.0 start fresh each time.
 
@@ -214,6 +290,7 @@ on a Mac (see [BUILDING.md](BUILDING.md)). Good places to start:
 - An on-screen keyboard for webOS, and menus on Android 4.4
 - Bluetooth headphones and keyboards
 - Building the images on Windows
+- TempleOS's speed (QEMU's x86 translation on the iPod's CPU)
 
 Open an issue or a pull request, or come and talk in the
 [iOS and NanoApps Discord](https://discord.gg/Er3KJwaCMg).
@@ -246,6 +323,9 @@ OSoniPodNano is built on the work of these people and projects:
   and the stories260K model (MIT).
 - The Android Open Source Project, Jolla and the Sailfish OS and Mer projects, Palm and HP for
   webOS (and the Internet Archive for keeping its Doctor), Linux, BusyBox, musl, Mesa and Qt.
+- Terry A. Davis for TempleOS (public domain), and [QEMU](https://www.qemu.org), whose PC runs it.
+- Mozilla for Firefox OS (Gecko and Gaia), and the [postmarketOS](https://postmarketos.org) and
+  [Alpine Linux](https://alpinelinux.org) projects, including buffyboard.
 - The authors of Frozen Bubble, OpenSudoku and Blockinger, via
   [F-Droid's archive](https://f-droid.org/archive/).
 
@@ -259,4 +339,6 @@ kernel or based on GPL programs (text in [LICENSES](LICENSES)). Files without th
 `vendor/iOSOniPodNano/` and `nanoapps/` keep nfzerox's MIT licence. `android/files/wallpaper-5.0.jpg`
 is the Android 5.0 wallpaper for the Nexus phones from the Android Open Source Project
 (device/moto/shamu, Apache-2.0, text in [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)),
-made smaller for the iPod.
+made smaller for the iPod. `pmos/rootfs/usr/bin/buffyboard` is postmarketOS's buffyboard, built
+again by `pmos/buffyboard/` with a smaller font (GPL-3.0, text in
+[LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt)).

@@ -12,7 +12,8 @@ Sailfish Home tile starts it, in NanoEmu, on the os-tiles linux.bin:
   stage 2:  Jolla's mce and lipstick start; the Wayland socket comes up
   status:   the start-up status lines leave the panel about 60 s later
   home:     screenshot of Jolla home; memory (MemAvailable, swap, lipstick)
-  app:      swipe to Jolla's launcher, tap Settings (where k4 found it),
+  app:      unlock (a slow swipe up: Sailfish starts at its lock screen),
+            start Settings as Jolla's launcher does (our invoker),
             jolla-settings must be running a while later; then a swipe in
             from the right edge must change the screen (Settings goes to
             the switcher as its cover) (--no-app skips both)
@@ -315,6 +316,17 @@ try:
                            "median_render_ms": ren[len(ren) // 2], "p90_ms": tot[int(len(tot) * 0.9)]}
         step("frames", bool(fr), "%d frames in %.0f s: %s" % (len(fr), span, R.get("frames", "no frame lines (QSG_RENDER_TIMING=1 in sfreal.conf?)")))
     if APP:
+        # Sailfish starts at its lock screen (since the buttons kit): unlock
+        # first, as a person does (a slow swipe up from the bottom), or
+        # Settings opens behind the lock screen and the edge swipe below has
+        # nothing to move (it failed that way, the lock screen's clock in
+        # both pictures)
+        lk = " ".join("\n".join(e.run("mcetool | grep 'Keypad lock'", 60) or []).split())
+        if "Keypad lock: locked" in lk:
+            e.pswipe(120, 400, 120, 100, n=30); time.sleep(12)
+            lk = " ".join("\n".join(e.run("mcetool | grep 'Keypad lock'", 60) or []).split())
+        e.shot("03e-unlocked")
+        step("unlock", "Keypad lock: unlocked" in lk, "mce: %s (shots/03e-unlocked.png)" % lk)
         # Settings: started as Jolla's launcher starts it (our invoker). Until
         # 4 Dec it was tapped as the gear on the home screen; with Calculator,
         # Clock and Notes in the image the home screen's three icons are those

@@ -1,14 +1,21 @@
-OSoniPodNano: the tiles (os-tiles-19)
+OSoniPodNano: the tiles (os-tiles-22)
 =====================================
 
-Four NanoApps apps for the iPod's Home Screen (Android, Sailfish, Chat and
-Linux) and iOS/linux.bin, the Linux they start. Chat's model, TinyTalk 2,
+Five NanoApps apps for the iPod's Home Screen (Android, Firefox OS,
+Sailfish, Chat and Linux) and iOS/linux.bin, the Linux they start. Chat's model, TinyTalk 2,
 is in iPod/Apps/Data/TinyTalk/ with its licence (CC BY-NC-SA 4.0).
 
-Copy this folder first, with all four tiles or only the ones you want,
-then the Android, Sailfish and webOS images (their own folders, their own
-READMEs) if you picked those tiles. Everything here works the same from a
+Copy this folder first, with all five tiles or only the ones you want,
+then the Android, Firefox OS, Sailfish and webOS images (their own
+folders, their own READMEs) if you picked those tiles. Everything here works the same from a
 Mac or a Linux computer.
+
+os-tiles-22 since os-tiles-21: Firefox OS has its own tile (a flame), and
+the Android tile lists only Android. Firefox OS's image stays where the
+Firefox OS kit put it, Android/android-firefoxos.sqfs: it is Gonk, Android
+4.0's lower half, with Mozilla's system on it, so it starts the way
+Android does. iOS/linux.bin, Sailfish, Chat and Linux are the same files
+as before.
 
 
 INSTALL (iPod in Disk Mode)
@@ -16,22 +23,22 @@ INSTALL (iPod in Disk Mode)
   If you use nano7kit, back up first: in your nano7kit folder,
   ./start nabase backup (it ends with NABASE_BACKUP_OK).
 
-    sh ~/nano7-tests/os-tiles-19/copy-os-tiles.sh --check
-    sh ~/nano7-tests/os-tiles-19/copy-os-tiles.sh      (ends with OSTILES19_COPY_OK)
-    sh ~/nano7-tests/os-tiles-19/eject-ipod.sh        (or Finder, or your file manager)
+    sh ~/nano7-tests/os-tiles-22/copy-os-tiles.sh --check
+    sh ~/nano7-tests/os-tiles-22/copy-os-tiles.sh      (ends with OSTILES22_COPY_OK)
+    sh ~/nano7-tests/os-tiles-22/eject-ipod.sh        (or Finder, or your file manager)
 
-That copies all four tiles. To pick, name the ones you want:
+That copies all five tiles. To pick, name the ones you want:
 
-    sh ~/nano7-tests/os-tiles-19/copy-os-tiles.sh --only android,chat
+    sh ~/nano7-tests/os-tiles-22/copy-os-tiles.sh --only android,chat
 
-The tiles are android, sailfish, chat and linux. iOS/linux.bin always
+The tiles are android, firefoxos, sailfish, chat and linux. iOS/linux.bin always
 comes along, as every tile starts it, and Chat's model (19 MB) comes only
 with chat. Run it again later with others to add them; what it copied
 before stays as it is.
 
 --check only looks (--check --only chat looks at Chat's files only).
 The copy checks every file against SHA256SUMS.txt, saves each file it
-replaces in ~/nano7-tests/ipod-originals/os-tiles-19/ and reads every
+replaces in ~/nano7-tests/ipod-originals/os-tiles-22/ and reads every
 copy back. Your iOS app, if you have one, is left as it is.
 
 It also writes iOS/timezone, one line with your computer's time zone (for
@@ -42,7 +49,7 @@ copy-os-tiles.sh. Without the file they show UTC.
 
 To take it off again:
 
-    sh ~/nano7-tests/os-tiles-19/copy-os-tiles.sh --undo   (ends with OSTILES19_UNDO_OK)
+    sh ~/nano7-tests/os-tiles-22/copy-os-tiles.sh --undo   (ends with OSTILES22_UNDO_OK)
 
 That puts back exactly the files that were there before, after one copy
 or several.
@@ -50,7 +57,8 @@ or several.
 
 USING IT
 
-  Android    lists the images in the iPod's Android folder; tap one.
+  Android    lists the Android images in the iPod's Android folder; tap one.
+  Firefox OS starts Android/android-firefoxos.sqfs (the Firefox OS kit's).
   Sailfish   starts Sailfish/sailfish.sqfs. Home (a short press) shows the
              home screen; Power turns the screen off and on again to the
              lock screen (swipe it up to unlock); the screen also goes
@@ -113,8 +121,8 @@ USB LOG (Chat and Linux only)
 An empty file named usblog in the iPod's iOS folder turns on a log over
 the dock cable. Start the tile, then plug the cable in. On the computer:
 
-    sh ~/nano7-tests/os-tiles-19/mac/nano-usb-log.sh    (saves to ~/nano7-tests/usb-logs/)
-    sh ~/nano7-tests/os-tiles-19/mac/nano-shot.sh       (a screenshot, as a PNG)
+    sh ~/nano7-tests/os-tiles-22/mac/nano-usb-log.sh    (saves to ~/nano7-tests/usb-logs/)
+    sh ~/nano7-tests/os-tiles-22/mac/nano-shot.sh       (a screenshot, as a PNG)
 
 Android froze with the USB log on, so Android and Sailfish ignore the
 file. Delete it when you're done. (On Linux the port is /dev/ttyACM0;

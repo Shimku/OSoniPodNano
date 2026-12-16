@@ -1,0 +1,11 @@
+# /etc/inittab (postmarketOS with Sxmo on the iPod nano: tinydm, an OpenRC
+# service, starts the user's session on the screen; one console on tty2)
+
+::sysinit:/sbin/openrc sysinit
+::sysinit:/sbin/openrc boot
+::wait:/sbin/openrc default
+
+tty2::respawn:/sbin/getty 38400 tty2
+
+::ctrlaltdel:/sbin/reboot
+::shutdown:/sbin/openrc shutdown

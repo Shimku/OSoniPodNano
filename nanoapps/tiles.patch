@@ -54,8 +54,36 @@ index 0000000..58c74f8
 +LV_SURFACE   := 1
 +EXTRA_CFLAGS += -mno-unaligned-access -I../ios -DBOOT_TARGET=\"chat\"
 +include ../../sdk/hb_app.mk
+diff --git a/apps/firefoxos/Info.plist b/apps/firefoxos/Info.plist
+new file mode 100644
+index 0000000..0d5d409
+--- /dev/null
++++ b/apps/firefoxos/Info.plist
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<plist version="1.0">
++<dict>
++	<key>CFBundleIdentifier</key>	<string>org.nanoapps.firefoxos</string>
++	<key>CFBundleName</key>		<string>Firefox OS</string>
++	<key>CFBundleExecutable</key>	<string>firefoxos</string>
++	<key>HBAppKind</key>			<integer>1</integer>
++	<key>HBIconGlyph</key>		<string>fire</string>
++	<key>HBIconColor</key>		<string>#e66000</string>
++</dict>
++</plist>
+diff --git a/apps/firefoxos/Makefile b/apps/firefoxos/Makefile
+new file mode 100644
+index 0000000..c9280da
+--- /dev/null
++++ b/apps/firefoxos/Makefile
+@@ -0,0 +1,5 @@
++APP_NAME     := firefoxos
++SRCS         := ../ios/ios.c ../ios/ios_logos.c
++LV_SURFACE   := 1
++EXTRA_CFLAGS += -mno-unaligned-access -I../ios -DBOOT_TARGET=\"firefoxos\"
++include ../../sdk/hb_app.mk
 diff --git a/apps/ios/ios.c b/apps/ios/ios.c
-index cf62027..a47b386 100644
+index cf62027..d05c507 100644
 --- a/apps/ios/ios.c
 +++ b/apps/ios/ios.c
 @@ -16,6 +16,15 @@
@@ -82,7 +110,7 @@ index cf62027..a47b386 100644
  #include <stdint.h>
  #include <stdbool.h>
  #include <stddef.h>
-@@ -94,6 +104,33 @@
+@@ -94,6 +104,36 @@
  #define XBOT_MAGIC          0x544f4258u /* "XBOT" */
  
  #define IOS_DIR             "/iOS"
@@ -96,14 +124,17 @@ index cf62027..a47b386 100644
 +#define IOS_LINUX_ROW       0
 +#endif
 +#ifndef BOOT_TARGET
-+#define BOOT_TARGET         ""               /* "linux" / "android" / "sailfish" / "chat" / "webos" for Home tiles */
++#define BOOT_TARGET         ""               /* "linux" / "android" / "firefoxos" / "sailfish" / "chat" / "webos" / "templeos" / "pmos" for Home tiles */
 +#endif
 +/* The Home tiles tell Linux what to start in memory, never in a file on the
 + * iPod: see n7boot.h (written in nanort_stage(), step 6b). */
 +#define ANDROID_DIR         "/Android"
 +#define SAILFISH_IMG        "/Sailfish/sailfish.sqfs"
 +#define WEBOS_IMG           "/webOS/webos.sqfs"
-+#define MAX_ANDROID_IMGS    8
++#define TEMPLEOS_IMG        "/TempleOS/templeos.sqfs"
++#define PMOS_IMG            "/postmarketOS/pmos.sqfs"
++#define FIREFOXOS_IMG       "/Android/android-firefoxos.sqfs" /* Gonk is Android's: its own tile, Android's folder */
++#define MAX_ANDROID_IMGS    16  /* Android 1.6 to 5.0 (7) and room to spare: the list scrolls */
 +#define ROCKBOX_NAME        "rockbox.bin"      /* Rockbox on Linux (n31/linux/rockbox),   */
 +#define ROCKBOX_PATH        "/iOS/rockbox.bin" /* a Linux bundle, started like linux.bin  */
 +#define NANORT_LO_PA        0x08000000u /* nanort bundles may use DRAM up to the */
@@ -116,7 +147,7 @@ index cf62027..a47b386 100644
  #define AUTOBOOT_PATH       "/iOS/.autoboot"
  #define SETTINGS_PATH       "/iOS/settings.cfg"
  
-@@ -219,15 +256,23 @@ static const uint32_t k_cld_stub[11] = {
+@@ -219,15 +259,23 @@ static const uint32_t k_cld_stub[11] = {
  
  /* Live handoff parameters read by takeover() (copied to private stack before MMU off) */
  static volatile uint32_t s_want_rw;
@@ -140,7 +171,7 @@ index cf62027..a47b386 100644
  
  /* ---- Minimal freestanding helpers (strictly byte-safe for MMU-OFF Strongly-Ordered RAM!) ---- */
  static inline volatile uint32_t *mmio32(uint32_t addr)
-@@ -666,6 +711,7 @@ static uint32_t s_diag_dma_st;
+@@ -666,6 +714,7 @@ static uint32_t s_diag_dma_st;
  #define NBLOG_CAP 3840u
  static char     s_nblog_buf[NBLOG_CAP];
  static uint32_t s_nblog_len;
@@ -148,7 +179,7 @@ index cf62027..a47b386 100644
  
  static void nblog_init(void)
  {
-@@ -703,7 +749,9 @@ static void nblog_kv(const char *k, uint32_t v)
+@@ -703,7 +752,9 @@ static void nblog_kv(const char *k, uint32_t v)
  
  static void nblog_commit_dram(void)
  {
@@ -159,7 +190,7 @@ index cf62027..a47b386 100644
      uint32_t self_lo = (uint32_t)(uintptr_t)&nblog_init & ~0xfffffu;
      uint32_t self_hi = self_lo + 0x180000u;
      if (pa + 4096u > self_lo && pa < self_hi)
-@@ -1192,6 +1240,15 @@ static uint32_t s_diag_mode_sts = 0u;
+@@ -1192,6 +1243,15 @@ static uint32_t s_diag_mode_sts = 0u;
  static uint32_t s_diag_last_vpn = 0u;
  static uint32_t s_diag_last_ce_row = 0u;
  
@@ -175,7 +206,7 @@ index cf62027..a47b386 100644
  static int fmc_read_page_pio(unsigned mode, unsigned ce, uint32_t row, unsigned sects,
                               unsigned row_addr_bytes, unsigned full_addr_bytes, uint8_t *out_st)
  {
-@@ -1629,12 +1686,12 @@ static int hfs_find_file(const struct l2v_ctx *c,
+@@ -1629,12 +1689,12 @@ static int hfs_find_file(const struct l2v_ctx *c,
      uint8_t *sec = (uint8_t *)(uintptr_t)TAKEOVER_SEC_BUF;
      uint32_t part_lba_off = 0x40u;
  
@@ -191,7 +222,7 @@ index cf62027..a47b386 100644
                  if (rd_be16(sec) != 0x504du) break;
                  const char *pt = (const char *)(sec + 48);
                  if (pt[0]=='A' && pt[1]=='p' && pt[2]=='p' && pt[3]=='l' &&
-@@ -1646,7 +1703,7 @@ static int hfs_find_file(const struct l2v_ctx *c,
+@@ -1646,7 +1706,7 @@ static int hfs_find_file(const struct l2v_ctx *c,
          } else if (ddr_blk == 512u) {
              for (uint32_t idx = 1u; idx <= 16u; idx++) {
                  if ((idx & 7u) == 0u || idx == 1u) {
@@ -200,7 +231,7 @@ index cf62027..a47b386 100644
                  }
                  const uint8_t *e = sec + (idx & 7u) * 512u;
                  if (rd_be16(e) != 0x504du) break;
-@@ -1660,7 +1717,7 @@ static int hfs_find_file(const struct l2v_ctx *c,
+@@ -1660,7 +1720,7 @@ static int hfs_find_file(const struct l2v_ctx *c,
          }
      }
  
@@ -209,7 +240,7 @@ index cf62027..a47b386 100644
      *out_ftl_part_base = ftl_part_base;
  
      /* 2. Read HFS+ Volume Header */
-@@ -1918,7 +1975,7 @@ static int fat32_find_file(const struct l2v_ctx *c,
+@@ -1918,7 +1978,7 @@ static int fat32_find_file(const struct l2v_ctx *c,
      uint8_t *fat_buf = (uint8_t *)(uintptr_t)TAKEOVER_NODE_BUF;
      uint32_t part_lba_off = 0u;
  
@@ -218,7 +249,7 @@ index cf62027..a47b386 100644
          return -1;
      /* Prefer a valid MBR FAT32 partition entry first: Windows-formatted iPods
       * often keep a template "MSDOS5.0"/"FAT32" header (with fsz=0, root_cl=0)
-@@ -1949,7 +2006,7 @@ static int fat32_find_file(const struct l2v_ctx *c,
+@@ -1949,7 +2009,7 @@ static int fat32_find_file(const struct l2v_ctx *c,
              return -2;
      }
  
@@ -227,7 +258,7 @@ index cf62027..a47b386 100644
      *out_ftl_part_base = ftl_part_base;
  
      if (ftl_read_4k(c, ftl_part_base, sec) != 0)
-@@ -2024,6 +2081,92 @@ static int fat32_find_file(const struct l2v_ctx *c,
+@@ -2024,6 +2084,92 @@ static int fat32_find_file(const struct l2v_ctx *c,
  }
  
  /* Unified file resolver: supports BOTH HFS+ and FAT32, in /iOS/ or root / */
@@ -320,7 +351,7 @@ index cf62027..a47b386 100644
  static int fs_find_file(const struct l2v_ctx *c,
                          const char *subdir,
                          const char *filename,
-@@ -2092,6 +2235,94 @@ static int translate_fexts_append(const struct l2v_ctx *c, uint32_t ftl_part_bas
+@@ -2092,6 +2238,94 @@ static int translate_fexts_append(const struct l2v_ctx *c, uint32_t ftl_part_bas
  }
  
  /* ---- Build live manifest directly at 0x0be80000 (supports single file & >4 GiB split parts!) ---- */
@@ -415,7 +446,7 @@ index cf62027..a47b386 100644
  static int build_live_manifest(const struct l2v_ctx *c, const char *subdir,
                                 const char *img_name, uint32_t want_rw,
                                 const uint8_t **out_manifest_bm)
-@@ -2167,79 +2398,9 @@ static int build_live_manifest(const struct l2v_ctx *c, const char *subdir,
+@@ -2167,79 +2401,9 @@ static int build_live_manifest(const struct l2v_ctx *c, const char *subdir,
  
      /* Optional trailing N31W write pool from live RetailOS sFTL */
      uint32_t flags = 1u;
@@ -498,7 +529,7 @@ index cf62027..a47b386 100644
  
      uint32_t mc = 0xffffffffu;
      mc = crc32_update(mc, bm_dst, bm_len);
-@@ -2416,7 +2577,9 @@ static uint32_t cl_svc7_call(uint32_t magic)
+@@ -2416,7 +2580,9 @@ static uint32_t cl_svc7_call(uint32_t magic)
  }
  
  struct takeover_args {
@@ -508,13 +539,13 @@ index cf62027..a47b386 100644
      uint32_t want_native;
      uint32_t logo_mode;
      uint32_t light_bezel;
-@@ -2425,8 +2588,577 @@ struct takeover_args {
+@@ -2425,8 +2591,577 @@ struct takeover_args {
      uint32_t kern_in_ios_dir;
      char     img_name[48];
      char     kern_name[48];
 +    char     boot_target[N7BOOT_MAX];  /* Home tiles: "" or "<os> [image]" */
- };
- 
++};
++
 +__attribute__((noinline, noreturn))
 +static void takeover_stage2(const struct takeover_args *ta);
 +
@@ -682,8 +713,8 @@ index cf62027..a47b386 100644
 +    uint32_t die_blocks, num_ces, dies_per_ce, num_banks;
 +    uint32_t bm_stride, sects_per_page, page_bits, block_bits;
 +    uint32_t row_addr_bytes, full_addr_bytes, ftl_base, disk_lba0;
-+};
-+
+ };
+ 
 +static void linux_map_fail(const struct l2v_ctx *c, uint32_t step, uint32_t detail,
 +                           uint32_t ftl_base)
 +{
@@ -1086,7 +1117,7 @@ index cf62027..a47b386 100644
  __attribute__((noinline, noreturn))
  static void takeover_stage2(const struct takeover_args *ta)
  {
-@@ -2537,6 +3269,16 @@ static void takeover_stage2(const struct takeover_args *ta)
+@@ -2537,6 +3272,16 @@ static void takeover_stage2(const struct takeover_args *ta)
      nblog_commit_dram();
      stage_mark(ta->logo_mode, 3u, 0x14b8a6u, os_ver, ta->devcolor, ta->light_bezel);
  
@@ -1103,7 +1134,7 @@ index cf62027..a47b386 100644
      /* 1. Build live manifest for rootfs image at 0x0be80000 */
      s_diag_hfs_rc = 0u;
      s_diag_dma_step = 0u;
-@@ -2576,7 +3318,8 @@ static void takeover_stage2(const struct takeover_args *ta)
+@@ -2576,7 +3321,8 @@ static void takeover_stage2(const struct takeover_args *ta)
      if (krc != 0)
          krc = fs_find_file(&l2v, ksub ? NULL : "iOS", ta->kern_name, &ftl_part_base, &ksize64, kfexts, 1360u, &nkf);
      if (krc != 0 || ksize64 < 0x10000u || ksize64 > 14u * 1024u * 1024u)
@@ -1113,7 +1144,7 @@ index cf62027..a47b386 100644
      if (translate_fexts_append(&l2v, ftl_part_base, 0u, kfexts, nkf, kexts, 2048u, &nke) != 0 || nke == 0u)
          takeover_fail(0xaa00ffu); /* Purple: kernel L2V translate fail */
      nblog_puts("S5 KEXTS ");
-@@ -2614,6 +3357,11 @@ static void takeover_stage2(const struct takeover_args *ta)
+@@ -2614,6 +3360,11 @@ static void takeover_stage2(const struct takeover_args *ta)
      struct xbot_hdr *xh = (struct xbot_hdr *)(uintptr_t)(stage_pa + 0x400u);
      if (xh->magic != XBOT_MAGIC)
          takeover_fail(0x0088ffu); /* Blue: invalid XBOT magic */
@@ -1125,7 +1156,7 @@ index cf62027..a47b386 100644
      nblog_puts("S6 XBOT OK\n");
      nblog_commit_dram();
      stage_mark(ta->logo_mode, 6u, 0xfacc15u, os_ver, ta->devcolor, ta->light_bezel);
-@@ -2641,7 +3389,9 @@ __attribute__((used, noinline, noreturn))
+@@ -2641,7 +3392,9 @@ __attribute__((used, noinline, noreturn))
  static void takeover_on_priv_stack(void)
  {
      struct takeover_args ta;
@@ -1135,7 +1166,7 @@ index cf62027..a47b386 100644
      ta.want_native     = s_want_native;
      ta.logo_mode       = s_logo_mode;
      ta.light_bezel     = s_light_bezel;
-@@ -2652,6 +3402,9 @@ static void takeover_on_priv_stack(void)
+@@ -2652,6 +3405,9 @@ static void takeover_on_priv_stack(void)
          ta.img_name[i]  = s_img_name[i];
          ta.kern_name[i] = s_kernel_name[i];
      }
@@ -1145,7 +1176,7 @@ index cf62027..a47b386 100644
  
      cl_cpacr_clear_d32();
      cl_dcache_flush_all();
-@@ -2672,7 +3425,6 @@ static void takeover(void)
+@@ -2672,7 +3428,6 @@ static void takeover(void)
      );
  }
  
@@ -1153,7 +1184,7 @@ index cf62027..a47b386 100644
  
  __attribute__((used, noinline))
  static void execute_boot_svc(void)
-@@ -2707,6 +3459,9 @@ static char        s_kern_path[64];
+@@ -2707,6 +3462,9 @@ static char        s_kern_path[64];
  static uint32_t    s_kern_size;
  static uint32_t    s_free_sbs;
  static char        s_autoboot_img[48]; /* filename from /iOS/.autoboot, or "" */
@@ -1163,7 +1194,7 @@ index cf62027..a47b386 100644
  
  /* Persistent settings (/iOS/settings.cfg) */
  static uint8_t     s_pref_rw             = 1u;
-@@ -2722,6 +3477,13 @@ static uint32_t    s_accent_rgb;
+@@ -2722,6 +3480,13 @@ static uint32_t    s_accent_rgb;
  static lv_obj_t *s_view_list;
  static lv_obj_t *s_view_detail;
  static lv_obj_t *s_view_settings;
@@ -1177,7 +1208,7 @@ index cf62027..a47b386 100644
  
  static lv_obj_t *s_det_title;
  static lv_obj_t *s_det_logo;
-@@ -2734,6 +3496,7 @@ static lv_obj_t *s_det_status;
+@@ -2734,6 +3499,7 @@ static lv_obj_t *s_det_status;
  
  static lv_obj_t *s_set_auto_val;
  static lv_obj_t *s_set_sw_verbose;
@@ -1185,7 +1216,7 @@ index cf62027..a47b386 100644
  static lv_obj_t *s_set_sw_bypass;
  
  static uint32_t count_live_free_sbs(void)
-@@ -2789,6 +3552,9 @@ static void load_settings(void)
+@@ -2789,6 +3555,9 @@ static void load_settings(void)
                  s_pref_verbose = (buf[i + 2u] != '0') ? 1u : 0u;
              if (buf[i] == 'b' && buf[i + 1u] == '=')
                  s_pref_bypass_disable = (buf[i + 2u] != '0') ? 1u : 0u;
@@ -1195,7 +1226,7 @@ index cf62027..a47b386 100644
          }
      }
      if (hb_fs_exists(AUTOBOOT_PATH)) {
-@@ -2809,6 +3575,8 @@ static void save_settings(void)
+@@ -2809,6 +3578,8 @@ static void save_settings(void)
      append_u32(buf, &k, sizeof(buf), s_pref_verbose);
      append_str(buf, &k, sizeof(buf), "\nb=");
      append_u32(buf, &k, sizeof(buf), s_pref_bypass_disable);
@@ -1204,7 +1235,7 @@ index cf62027..a47b386 100644
      append_str(buf, &k, sizeof(buf), "\n");
      (void)hb_fs_write(SETTINGS_PATH, buf, (uint32_t)k);
  }
-@@ -2937,6 +3705,9 @@ static void scan_installed_os(void)
+@@ -2937,6 +3708,9 @@ static void scan_installed_os(void)
          s_kern_in_ios_dir = 0u;
      }
      s_free_sbs = count_live_free_sbs();
@@ -1214,7 +1245,7 @@ index cf62027..a47b386 100644
  }
  
  static void format_size_str(uint32_t mb, char *out, int cap)
-@@ -2961,6 +3732,7 @@ static void launch_selected_os(int idx, uint32_t logo_mode, int devcolor)
+@@ -2961,6 +3735,7 @@ static void launch_selected_os(int idx, uint32_t logo_mode, int devcolor)
      const ios_entry_t *e = &s_imgs[idx];
      uint32_t grant_sbs = (s_free_sbs > RETAIL_RESERVE_SB) ? (s_free_sbs - RETAIL_RESERVE_SB) : 0u;
  
@@ -1222,15 +1253,15 @@ index cf62027..a47b386 100644
      s_want_rw        = (s_pref_rw && grant_sbs > 0u) ? 1u : 0u;
      s_want_native    = s_pref_native ? 1u : 0u;
      s_logo_mode      = logo_mode;
-@@ -2973,9 +3745,49 @@ static void launch_selected_os(int idx, uint32_t logo_mode, int devcolor)
+@@ -2973,17 +3748,60 @@ static void launch_selected_os(int idx, uint32_t logo_mode, int devcolor)
      char img_full[80];
      build_full_path(img_full, sizeof(img_full), e->in_ios_dir, e->filename);
      (void)hb_fs_read(img_full, s_wake_buf, sizeof(s_wake_buf));
 -    (void)hb_fs_read(s_kern_path, s_wake_buf, sizeof(s_wake_buf));
 +    s_wake_len = hb_fs_read(s_kern_path, s_wake_buf, sizeof(s_wake_buf));
-+
-+    execute_boot_svc();
-+}
+ 
+     execute_boot_svc();
+ }
  
 +/* nanort, Linux, Rockbox: only ever started from their own rows (never
 + * Auto-Boot). kind: 1 nanort.bin, 2 linux.bin, 3 rockbox.bin */
@@ -1264,16 +1295,17 @@ index cf62027..a47b386 100644
 +
 +    /* Wake the NAND path through RetailOS right before the SVC, as for iOS */
 +    s_wake_len = hb_fs_read(path, s_wake_buf, sizeof(s_wake_buf));
-     execute_boot_svc();
++    execute_boot_svc();
 +
 +    /* only reached if the handoff did not happen */
 +    s_boot_mode = BOOT_MODE_IOS;
 +    copy_cstr(s_kernel_name, sizeof(s_kernel_name), saved_kern);
 +    s_kern_in_ios_dir = saved_kdir;
- }
- 
++}
++
  /* ---- LVGL UI Helpers ---- */
-@@ -2984,6 +3796,9 @@ static void show_view(lv_obj_t *v)
+ static void show_view(lv_obj_t *v)
+ {
      if (s_view_list)     lv_obj_add_flag(s_view_list, LV_OBJ_FLAG_HIDDEN);
      if (s_view_detail)   lv_obj_add_flag(s_view_detail, LV_OBJ_FLAG_HIDDEN);
      if (s_view_settings) lv_obj_add_flag(s_view_settings, LV_OBJ_FLAG_HIDDEN);
@@ -1283,7 +1315,7 @@ index cf62027..a47b386 100644
      if (v) lv_obj_clear_flag(v, LV_OBJ_FLAG_HIDDEN);
  }
  
-@@ -3007,6 +3822,68 @@ static void on_open_settings(lv_event_t *e)
+@@ -3007,6 +3825,68 @@ static void on_open_settings(lv_event_t *e)
      show_view(s_view_settings);
  }
  
@@ -1352,7 +1384,7 @@ index cf62027..a47b386 100644
  static void on_os_row_click(lv_event_t *e)
  {
      if (s_boot_stage != 0) return;
-@@ -3035,6 +3912,7 @@ static void on_detail_boot_click(lv_event_t *e)
+@@ -3035,6 +3915,7 @@ static void on_detail_boot_click(lv_event_t *e)
          lv_obj_clear_flag(s_det_status, LV_OBJ_FLAG_HIDDEN);
      }
      s_boot_logo_override = s_pref_verbose ? LOGO_MODE_VERBOSE : LOGO_MODE_APPLE;
@@ -1360,7 +1392,7 @@ index cf62027..a47b386 100644
      s_boot_stage = 1;
  }
  
-@@ -3058,7 +3936,7 @@ static void on_settings_clear_autoboot(lv_event_t *e)
+@@ -3058,7 +3939,7 @@ static void on_settings_clear_autoboot(lv_event_t *e)
  static void on_settings_toggle(lv_event_t *e)
  {
      (void)e;
@@ -1369,7 +1401,7 @@ index cf62027..a47b386 100644
      s_pref_native         = 1u;
      s_pref_verbose        = (s_set_sw_verbose && lv_obj_has_state(s_set_sw_verbose, LV_STATE_CHECKED)) ? 1u : 0u;
      s_pref_bypass_disable = (s_set_sw_bypass  && lv_obj_has_state(s_set_sw_bypass,  LV_STATE_CHECKED)) ? 1u : 0u;
-@@ -3184,6 +4062,12 @@ static void refresh_list_view(void)
+@@ -3184,6 +4065,12 @@ static void refresh_list_view(void)
          lv_obj_set_style_text_font(msg, &lv_font_montserrat_14, 0);
          lv_obj_set_style_text_align(msg, LV_TEXT_ALIGN_CENTER, 0);
          lv_obj_align(msg, LV_ALIGN_CENTER, 0, 24);
@@ -1382,7 +1414,7 @@ index cf62027..a47b386 100644
          return;
      }
  
-@@ -3202,6 +4086,12 @@ static void refresh_list_view(void)
+@@ -3202,6 +4089,12 @@ static void refresh_list_view(void)
      lv_obj_set_style_radius(sep, 0, 0);
      lv_obj_clear_flag(sep, LV_OBJ_FLAG_SCROLLABLE);
  
@@ -1395,7 +1427,7 @@ index cf62027..a47b386 100644
      make_table_row(s_list_scroll, NULL, "Boot Settings", NULL, true, on_open_settings, NULL);
  }
  
-@@ -3277,6 +4167,10 @@ static void refresh_settings_view(void)
+@@ -3277,6 +4170,10 @@ static void refresh_settings_view(void)
          if (s_pref_bypass_disable) lv_obj_add_state(s_set_sw_bypass, LV_STATE_CHECKED);
          else lv_obj_clear_state(s_set_sw_bypass, LV_STATE_CHECKED);
      }
@@ -1406,7 +1438,7 @@ index cf62027..a47b386 100644
  }
  
  static lv_obj_t *make_view_container(lv_obj_t *scr)
-@@ -3321,13 +4215,230 @@ static lv_obj_t *make_switch_row(lv_obj_t *parent, int y, const char *label,
+@@ -3321,13 +4218,253 @@ static lv_obj_t *make_switch_row(lv_obj_t *parent, int y, const char *label,
      return sw;
  }
  
@@ -1455,13 +1487,17 @@ index cf62027..a47b386 100644
 +    }
 +}
 +
-+/* ---- Home tiles: Android, Sailfish, webOS, Chat and Linux (BOOT_TARGET set) ----
++/* ---- Home tiles: Android, Firefox OS, Sailfish, webOS, TempleOS, postmarketOS, Chat and Linux (BOOT_TARGET set) ----
 + * Each is its own app on the Home Screen and starts /iOS/linux.bin straight
 + * into its OS: no iOS list, no Linux home. Sailfish, Chat (the chatbot, full
 + * screen) and Linux start at once.
 + * Android lists the images in /Android (android-1.6.sqfs, android-2.2.sqfs,
-+ * ...) and starts the one tapped, or the only one at once. What to start
-+ * goes to Linux in memory (n7boot.h); nothing is written to the iPod. */
++ * ...) and starts the one tapped, or the only one at once. Firefox OS
++ * (OSoniPodNano's firefoxos/) is Gonk, Android 4.0's lower half, with
++ * Mozilla's system on it: its image stays in /Android
++ * (android-firefoxos.sqfs) and starts the way Android's do, but from its own
++ * tile, never Android's list. What to start goes to Linux in memory
++ * (n7boot.h); nothing is written to the iPod. */
 +static char      s_and_file[MAX_ANDROID_IMGS][40];
 +static char      s_and_label[MAX_ANDROID_IMGS][28];
 +static int       s_num_and;
@@ -1469,13 +1505,16 @@ index cf62027..a47b386 100644
 +
 +static char lower_c(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 'a' - 'A') : c; }
 +
-+/* android.sqfs or android-<version>.sqfs, any case */
++/* android.sqfs or android-<version>.sqfs, any case; not Firefox OS's
++ * android-firefoxos.sqfs (its own tile) */
 +static int is_android_img(const char *fn, int *len)
 +{
-+    static const char pre[] = "android", suf[] = ".sqfs";
-+    int n = 0;
++    static const char pre[] = "android", suf[] = ".sqfs", fx[] = "android-firefoxos.sqfs";
++    int n = 0, j = 0;
 +    while (fn[n]) n++;
 +    *len = n;
++    while (fx[j] && lower_c(fn[j]) == fx[j]) j++;
++    if (!fx[j] && !fn[j]) return 0;
 +    if (n < 12 || fn[0] == '.') return 0;
 +    for (int i = 0; i < 7; i++)
 +        if (lower_c(fn[i]) != pre[i]) return 0;
@@ -1532,7 +1571,8 @@ index cf62027..a47b386 100644
 +    if (s_tile_msg) lv_label_set_text(s_tile_msg, text);
 +}
 +
-+/* os: "linux", "android", "sailfish", "webos" or "chat"; img: a file in /Android or NULL */
++/* os: "linux", "android", "sailfish", "webos", "templeos", "pmos" or "chat"; img: a file in /Android or NULL
++ * (Firefox OS: "android" and android-firefoxos.sqfs) */
 +static void tile_start(const char *os, const char *img, const char *label)
 +{
 +    if (s_boot_stage != 0) return;
@@ -1583,7 +1623,7 @@ index cf62027..a47b386 100644
 +    lv_obj_set_style_bg_color(scr, lv_color_hex(0x0d1117), 0);
 +    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 +    s_view_list = make_view_container(scr);
-+    make_header(s_view_list, t == 'a' ? "Android" : t == 's' ? "Sailfish" : t == 'w' ? "webOS" : t == 'c' ? "Chat" : "Linux",
++    make_header(s_view_list, t == 'a' ? "Android" : t == 'f' ? "Firefox OS" : t == 's' ? "Sailfish" : t == 'w' ? "webOS" : t == 't' ? "TempleOS" : t == 'p' ? "postmarketOS" : t == 'c' ? "Chat" : "Linux",
 +                false, NULL, NULL);
 +    s_list_scroll = lv_obj_create(s_view_list);
 +    lv_obj_set_size(s_list_scroll, 240, 432 - 44);
@@ -1621,6 +1661,11 @@ index cf62027..a47b386 100644
 +            tile_start("android", s_and_file[0], s_and_label[0]);
 +        else
 +            tile_message("Hold Home 2 s to\ncome back from Android.");
++    } else if (t == 'f') {
++        if (hb_fs_exists(FIREFOXOS_IMG))
++            tile_start("android", "android-firefoxos.sqfs", "Firefox OS");
++        else
++            tile_message("No Firefox OS image.\nCopy the Firefox OS kit\nonto the iPod.");
 +    } else if (t == 's') {
 +        if (hb_fs_exists(SAILFISH_IMG))
 +            tile_start("sailfish", NULL, "Sailfish");
@@ -1631,6 +1676,16 @@ index cf62027..a47b386 100644
 +            tile_start("webos", NULL, "webOS");
 +        else
 +            tile_message("No webOS image.\nCopy the webOS kit\nonto the iPod.");
++    } else if (t == 't') {
++        if (hb_fs_exists(TEMPLEOS_IMG))
++            tile_start("templeos", NULL, "TempleOS");
++        else
++            tile_message("No TempleOS image.\nCopy the TempleOS kit\nonto the iPod.");
++    } else if (t == 'p') {
++        if (hb_fs_exists(PMOS_IMG))
++            tile_start("pmos", NULL, "postmarketOS");
++        else
++            tile_message("No postmarketOS image.\nCopy the postmarketOS kit\nonto the iPod.");
 +    } else if (t == 'c') {
 +        tile_start("chat", NULL, "Chat");
 +    } else {
@@ -1638,12 +1693,13 @@ index cf62027..a47b386 100644
      }
  }
  
-@@ -3337,6 +4448,14 @@ HB_APP_ENTRY(payload_entry)
+@@ -3337,6 +4474,15 @@ HB_APP_ENTRY(payload_entry)
      load_settings();
      scan_installed_os();
  
-+    /* Separate Home tiles (Android.nanoapp, Sailfish.nanoapp, webOS.nanoapp, Chat.nanoapp,
-+     * Linux.nanoapp): built with -DBOOT_TARGET="android" (sailfish, webos, chat, linux). Their own
++    /* Separate Home tiles (Android.nanoapp, Firefox OS.nanoapp, Sailfish.nanoapp, webOS.nanoapp,
++     * TempleOS.nanoapp, postmarketOS.nanoapp, Chat.nanoapp, Linux.nanoapp): built with
++     * -DBOOT_TARGET="android" (firefoxos, sailfish, webos, templeos, pmos, chat, linux). Their own
 +     * screen, never the iOS list. The iOS app has an empty BOOT_TARGET. */
 +    if (BOOT_TARGET[0]) {
 +        tile_main();
@@ -1653,7 +1709,7 @@ index cf62027..a47b386 100644
      /* 1. Cohesive Pre-Desktop Auto-Boot (triggered by silver_resident BEFORE RetailOS
       *    paints the Home Screen!). Keeps the nano's exact device-color boot background
       *    with crisp Apple logo until iOS SpringBoard takes over. */
-@@ -3471,6 +4590,37 @@ HB_APP_ENTRY(payload_entry)
+@@ -3471,6 +4617,37 @@ HB_APP_ENTRY(payload_entry)
      lv_obj_set_style_text_align(sh, LV_TEXT_ALIGN_CENTER, 0);
      lv_obj_align(sh, LV_ALIGN_TOP_MID, 0, 250);
  
@@ -1774,6 +1830,34 @@ index 0000000..6166810
 +LV_SURFACE   := 1
 +EXTRA_CFLAGS += -mno-unaligned-access -I../ios -DBOOT_TARGET=\"linux\"
 +include ../../sdk/hb_app.mk
+diff --git a/apps/pmos/Info.plist b/apps/pmos/Info.plist
+new file mode 100644
+index 0000000..c88cf9a
+--- /dev/null
++++ b/apps/pmos/Info.plist
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<plist version="1.0">
++<dict>
++	<key>CFBundleIdentifier</key>	<string>org.nanoapps.pmos</string>
++	<key>CFBundleName</key>		<string>postmarketOS</string>
++	<key>CFBundleExecutable</key>	<string>pmos</string>
++	<key>HBAppKind</key>			<integer>1</integer>
++	<key>HBIconGlyph</key>		<string>mountain</string>
++	<key>HBIconColor</key>		<string>#009900</string>
++</dict>
++</plist>
+diff --git a/apps/pmos/Makefile b/apps/pmos/Makefile
+new file mode 100644
+index 0000000..db6e981
+--- /dev/null
++++ b/apps/pmos/Makefile
+@@ -0,0 +1,5 @@
++APP_NAME     := pmos
++SRCS         := ../ios/ios.c ../ios/ios_logos.c
++LV_SURFACE   := 1
++EXTRA_CFLAGS += -mno-unaligned-access -I../ios -DBOOT_TARGET=\"pmos\"
++include ../../sdk/hb_app.mk
 diff --git a/apps/sailfish/Info.plist b/apps/sailfish/Info.plist
 new file mode 100644
 index 0000000..454d433
@@ -1801,6 +1885,34 @@ index 0000000..44f512d
 +SRCS         := ../ios/ios.c ../ios/ios_logos.c
 +LV_SURFACE   := 1
 +EXTRA_CFLAGS += -mno-unaligned-access -I../ios -DBOOT_TARGET=\"sailfish\"
++include ../../sdk/hb_app.mk
+diff --git a/apps/templeos/Info.plist b/apps/templeos/Info.plist
+new file mode 100644
+index 0000000..9f93944
+--- /dev/null
++++ b/apps/templeos/Info.plist
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<plist version="1.0">
++<dict>
++	<key>CFBundleIdentifier</key>	<string>org.nanoapps.templeos</string>
++	<key>CFBundleName</key>		<string>TempleOS</string>
++	<key>CFBundleExecutable</key>	<string>templeos</string>
++	<key>HBAppKind</key>			<integer>1</integer>
++	<key>HBIconGlyph</key>		<string>place-of-worship</string>
++	<key>HBIconColor</key>		<string>#0000aa</string>
++</dict>
++</plist>
+diff --git a/apps/templeos/Makefile b/apps/templeos/Makefile
+new file mode 100644
+index 0000000..5e3b66b
+--- /dev/null
++++ b/apps/templeos/Makefile
+@@ -0,0 +1,5 @@
++APP_NAME     := templeos
++SRCS         := ../ios/ios.c ../ios/ios_logos.c
++LV_SURFACE   := 1
++EXTRA_CFLAGS += -mno-unaligned-access -I../ios -DBOOT_TARGET=\"templeos\"
 +include ../../sdk/hb_app.mk
 diff --git a/apps/webos/Info.plist b/apps/webos/Info.plist
 new file mode 100644

@@ -23,6 +23,9 @@ if [ -z "${IPOD_VOLUME:-}" ] && [ ! -d "$VOL/Apps" ]; then
 fi
 [ -d "$VOL/Apps" ] || die "no iPod with NanoApps at $VOL (no Apps folder): nothing to eject"
 mp=$(df -P "$VOL" | awk 'NR == 2 { for (i = 1; i <= 5; i++) $i = ""; sub(/^ +/, ""); print }')
+# macOS paths ignore case: /Volumes/IPOD also finds an iPod named "iPod"
+# (Mac-formatted, HFS+); go on with the name it is mounted as
+[ "$mp" != "$VOL" ] && [ "$mp" -ef "$VOL" ] && VOL=$mp
 [ "$mp" = "$VOL" ] || die "$VOL is not a mounted disk"
 dev=$(df -P "$VOL" | awk 'NR == 2 { print $1 }')
 echo "iPod:    $VOL ($dev)"

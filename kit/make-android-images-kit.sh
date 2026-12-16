@@ -1,16 +1,18 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# Put the android-images-16 kit together: the Mac-side tools that make the
+# Put the android-images-18 kit together: the Mac-side tools that make the
 # Android images for the OS tiles kit's Android tile from Google's SDK
 # system images, and the copy step for the images only (iOS/linux.bin
 # stays the OS tiles kit's). No Google file and nothing made from one goes in it.
 #
 #   sh kit/make-android-images-kit.sh IMAGES_DIR OS_TILES_KIT_DIR OUT_DIR [IMAGES_DIR_2]
 # IMAGES_DIR: android-REL.sqfs made by android/mkandroid.py here (their
-# SHA-256 go in as the tested build, for the Mac build to compare with);
+# SHA-256 go in as the tested build, for the Mac build to compare with), or
+# an earlier android-images kit whose mac/ scripts are these (its tested
+# build's SHA-256, mac/IMAGES-SHA256SUMS.txt, taken as they are);
 # IMAGES_DIR_2: the same images made with the kit's --build-tools
 # (mksquashfs 4.6.1 packs the same files differently), also tested;
-# OS_TILES_KIT_DIR: os-tiles-19 (its SHA256SUMS.txt: the linux.bin to expect;
+# OS_TILES_KIT_DIR: os-tiles-22 (its SHA256SUMS.txt: the linux.bin to expect;
 # its folder name goes in tiles-NAME.txt for the copy step's messages).
 set -eu
 [ $# = 3 ] || [ $# = 4 ] || { sed -n '3,15p' "$0"; exit 2; }
@@ -24,6 +26,12 @@ cp "$HERE/copy-android-images.sh" "$OUT/"
 cp "$HERE/android-gpu.sh" "$HERE/eject-ipod.sh" "$OUT/"
 cp "$A/mac/make-android-images.sh" "$A/mkandroid.py" "$A/dexpatch.py" "$A/dexconst.py" "$A/oatpatch.py" "$A/pkgxml.py" "$OUT/mac/"
 cp "$A/files/iPod_nano_buttons.kl" "$A/files/iPod_nano_touch_screen.idc" "$A/files/wallpaper-5.0.jpg" "$OUT/mac/files/"
+if [ -f "$IMGS/mac/IMAGES-SHA256SUMS.txt" ]; then
+	for f in make-android-images.sh mkandroid.py dexpatch.py dexconst.py oatpatch.py pkgxml.py; do
+		cmp -s "$OUT/mac/$f" "$IMGS/mac/$f" || { echo "$IMGS: mac/$f is not this one's: make the images again"; exit 1; }
+	done
+	sed '/iPod\/Android\/apps\//d' "$IMGS/mac/IMAGES-SHA256SUMS.txt" > "$OUT/mac/IMAGES-SHA256SUMS.txt"
+else
 for d in "$IMGS" ${IMGS2:+"$IMGS2"}; do
 	( cd "$d" && for r in 1.6 2.2 2.3 4.0 4.2 4.4 5.0; do
 		if [ ! -f "android-$r.sqfs" ]; then
@@ -33,6 +41,7 @@ for d in "$IMGS" ${IMGS2:+"$IMGS2"}; do
 		echo "$(sha256 "android-$r.sqfs" | cut -d' ' -f1)  iPod/Android/android-$r.sqfs"
 	done ) || exit 1
 done > "$OUT/mac/IMAGES-SHA256SUMS.txt"
+fi
 # the app(s) the copy step puts in Android/apps (mkandroid.py DEFAULT_APPS):
 # F-Droid's own SHA-256, which the download is checked against
 python3 -c '

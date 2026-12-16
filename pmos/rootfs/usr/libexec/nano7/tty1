@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# tty1 (busybox init's /etc/inittab; /init has put it in front and cleared
+# it): the user logged in (the iPod has nowhere to type a password
+# before the keyboard is up). login takes this process's place, as from
+# getty: it hangs up the terminal and takes it again, which it can only do
+# as the session's leader (as a child of this script it stopped itself).
+echo "pmos: tty1: login for user on $(tty)" > /dev/kmsg
+echo "pmos: tty1: login for user on $(tty)" > /dev/hvc0 2>/dev/null
+exec /bin/login -f user

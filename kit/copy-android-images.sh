@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# android-images-16's one copy step: puts the Android images made on this Mac
-# (mac/make-android-images.sh) in the iPod's Android folder, where the OS
+# android-images-18's one copy step: puts the Android images made on this Mac
+# (mac/make-android-images.sh, here or with an earlier android-images kit next
+# to this one: the same scripts, the same images) in the iPod's Android folder, where the OS
 # tiles kit's Android tile lists them, and the apps it downloaded (Frozen
 # Bubble, OpenSudoku, Blockinger) in Android/apps, the folder for your
 # own apps (other files there are left alone). Plain file copies, nothing else; the iPod's
@@ -22,7 +23,7 @@
 # named in tiles-NAME.txt (its check number in tiles-SHA256SUMS.txt):
 # the images work with it, the old Linux home just shows them differently.
 # Each image it replaces is first copied to
-# ~/nano7-tests/ipod-originals/android-images-16/<time>/ and checked; each new
+# ~/nano7-tests/ipod-originals/android-images-18/<time>/ and checked; each new
 # one is copied under a temporary name, read back, checked, then renamed.
 #
 # Settings for tests only: IPOD_VOLUME, IPOD_ORIGINALS, NABASE_BACKUPS,
@@ -30,10 +31,23 @@
 set -u
 
 KIT=$(cd "$(dirname "$0")" && pwd)
-ISUMS="$KIT/images/BUILT-SHA256SUMS.txt"
+# the images: this kit's, or with none made here, the newest earlier
+# android-images kit's next to it (by number) that has them: its mac/ scripts
+# are this one's, so its images are the ones this kit makes
+IMG="$KIT/images"
+if [ ! -f "$IMG/BUILT-SHA256SUMS.txt" ]; then
+	n=-1
+	for f in "$KIT"/../android-images-*/images/BUILT-SHA256SUMS.txt; do
+		[ -f "$f" ] || continue
+		k=${f%/images/BUILT-SHA256SUMS.txt}; k=${k##*/android-images-}
+		case $k in *[!0-9]*|'') continue;; esac
+		[ "$k" -gt "$n" ] && { n=$k; IMG=$(cd "${f%/BUILT-SHA256SUMS.txt}" && pwd); }
+	done
+fi
+ISUMS="$IMG/BUILT-SHA256SUMS.txt"
 TSUMS="$KIT/tiles-SHA256SUMS.txt"
 ORIG=${IPOD_ORIGINALS:-$HOME/nano7-tests/ipod-originals}
-SAVE_TOP=$ORIG/android-images-16
+SAVE_TOP=$ORIG/android-images-18
 TNAME=$(cat "$KIT/tiles-NAME.txt" 2>/dev/null); TNAME=${TNAME:-the OS tiles kit}
 RECORD="$SAVE_TOP/last-copy.txt"
 MAX_AGE_MIN=120
@@ -105,10 +119,14 @@ fi
 [ -d "$VOL/Apps" ] || die "no iPod with NanoApps at $VOL (no Apps folder). Put it in Disk Mode and wait until the computer shows it (Finder, or the file manager on Linux)."
 if [ "${IPOD_TEST_DIR:-0}" != 1 ]; then
 	mp=$(df -P "$VOL" | awk 'NR == 2 { for (i = 1; i <= 5; i++) $i = ""; sub(/^ +/, ""); print }')
+	# macOS paths ignore case: /Volumes/IPOD also finds an iPod named "iPod"
+	# (Mac-formatted, HFS+); go on with the name it is mounted as
+	[ "$mp" != "$VOL" ] && [ "$mp" -ef "$VOL" ] && VOL=$mp
 	[ "$mp" = "$VOL" ] || die "$VOL is not a mounted disk"
 fi
 echo "iPod:    $VOL"
 [ -n "$LAST" ] && echo "Backup:  $(dirname "$LAST")"
+[ "$IMG" != "$KIT/images" ] && echo "Images:  $IMG (made with that kit: the same images)"
 
 LIST=
 [ -f "$ISUMS" ] && LIST=$(sed -n -e 's/^\([0-9a-f]\{64\}\)  iPod\/\(Android\/android-[0-9.]*\.sqfs\)$/\1 \2/p' \
@@ -182,11 +200,11 @@ tiles_note
 echo "Checking the images..."
 need=0
 echo "$LIST" | while read -r h p; do
-	f="$KIT/images/iPod/$p"
+	f="$IMG/iPod/$p"
 	[ -f "$f" ] && [ "$(sha "$f")" = "$h" ] || { echo "  $p: changed or missing since make-android-images.sh made it"; exit 1; }
 done || die "an image changed or is missing; run sh mac/make-android-images.sh again"
 for p in $(echo "$LIST" | awk '{ print $2 }'); do
-	need=$((need + $(size "$KIT/images/iPod/$p") / 1024))
+	need=$((need + $(size "$IMG/iPod/$p") / 1024))
 	[ -f "$VOL/$p" ] && need=$((need - $(size "$VOL/$p") / 1024))
 done
 free=${IPOD_FREE_KB:-$(df -Pk "$VOL" | awk 'NR == 2 { print $4 }')}
@@ -204,7 +222,7 @@ echo "$LIST" | while read -r h p; do
 		echo "kept     $p (the iPod's copy, in $SAVE)"
 	fi
 	echo "hash $h $p" >> "$RECORD"
-	copy_checked "$KIT/images/iPod/$p" "$VOL/$p" "$h" || { echo "  $p: the copy failed or reads back wrong"; exit 1; }
+	copy_checked "$IMG/iPod/$p" "$VOL/$p" "$h" || { echo "  $p: the copy failed or reads back wrong"; exit 1; }
 	echo "copied   $p"
 done || die "a copy failed (above). sh copy-android-images.sh --undo puts back what was there"
 sync

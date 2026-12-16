@@ -1,0 +1,51 @@
+What is in this kit, where it comes from, and its licences
+==========================================================
+
+Licence texts are in LICENSES/. Our own changes for postmarketOS are
+in src/ and mac/ (they are not yet in OSoniPodNano's public source); the
+rest of OSoniPodNano is at https://github.com/Shimku/OSoniPodNano.
+
+The image, images/iPod/postmarketOS/pmos.sqfs, is made on your computer
+by mac/make-pmos-image.sh and is not in this kit. It holds:
+- postmarketOS's packages (postmarketOS 26.12, "Nura", armv7) from
+  https://mirror.postmarketos.org/postmarketos/v26.12/armv7/ and Alpine
+  Linux's (3.25, main and community, armv7) from
+  https://dl-cdn.alpinelinux.org/alpine/v3.25/, as mac/pmos.lock lists
+  them, unchanged. Each package's licence is in the image's apk records
+  (apk info -L, apk info -a NAME; the L: lines of
+  /usr/lib/apk/db/installed); their sources are with postmarketOS
+  (https://gitlab.postmarketos.org/postmarketOS/pmaports) and Alpine
+  (https://gitlab.alpinelinux.org/alpine/aports).
+- mac/rootfs/: our files for the iPod (MIT), except
+  mac/rootfs/usr/bin/buffyboard, which replaces the buffyboard package's:
+  buffybox 3.6.0 by Johannes Marbach and others, GPL-3.0-or-later
+  (LICENSES/GPL-3.0.txt), built by src/buffyboard/build.sh for Alpine
+  3.25 armv7 (against Alpine's own musl, libinput, libudev and inih, as
+  the package is) with two changes: src/buffyboard/buffyboard-nano.patch
+  (BUFFYBOARD_KEYBOARD_PERCENT, the keyboard's height) and its font
+  (shared/fonts/font_32.c: OpenSans, Apache-2.0, and Font Awesome Free,
+  SIL OFL 1.1 / CC BY 4.0) resampled from 32 to 16 pixels by
+  src/buffyboard/scale_font.py. Its source, as build.sh downloads and
+  checks it:
+  https://gitlab.postmarketos.org/postmarketOS/buffybox/-/archive/3.6.0/buffybox-3.6.0.tar.gz
+    b2a31e7c7f0561a40fcd4b08c595daeb51be028b7f31aa5d807523cb63124b0f
+  and its LVGL (MIT), the commit buffybox 3.6.0 names:
+  https://github.com/lvgl/lvgl/archive/85aa60d18b3d5e5588d7b247abf90198f07c8a63.tar.gz
+    b32747cf6568d86a5cb9d30f53970bec1c7a322cb624c4158d4b0e348324146b
+  It links libgcc's helpers from the ARM GNU Toolchain 14.2 (GCC runtime
+  library exception).
+- mac/keys/: Alpine's and postmarketOS's public signing keys, as in
+  their alpine-keys and postmarketos-keys packages, to check the
+  downloads.
+
+mac/make-pmos-image.sh, mac/mkpmos.py, copy-pmos.sh, eject-ipod.sh and
+src/pmos-tests: OSoniPodNano's, MIT (LICENSES/MIT.txt).
+
+The Linux that starts it is the OS tiles kit's (tiles-NAME.txt), with
+its own NOTICES.txt and sources; this kit has no linux.bin.
+
+iPod/Apps/postmarketOS.nanoapp: the Home tile, nfzerox's NanoApps (MIT,
+NanoApps-LICENSE.txt)
+with src/nanoapps/tiles.patch (MIT), built with NanoApps' own tools
+(./start package pmos). Its icon: Font Awesome Free's "mountain" glyph
+(SIL OFL 1.1 for the font, CC BY 4.0 for the icon) on postmarketOS's green.

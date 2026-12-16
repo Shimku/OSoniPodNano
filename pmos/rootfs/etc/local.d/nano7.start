@@ -1,0 +1,25 @@
+#!/bin/sh
+# OpenRC is through its runlevels: stage 1's status lines leave the
+# screen 15 s from now (it waits for this file, as for Sailfish)
+: > /dev/.nano7-booted
+m="pmos: OpenRC default runlevel reached at $(cut -d' ' -f1 /proc/uptime) s, $(grep MemAvailable /proc/meminfo | tr -s ' ')"
+echo "$m" > /dev/kmsg
+echo "$m" > /dev/hvc0 2>/dev/null
+# Stage 1's status lines are drawn into the screen's memory, over what is
+# at the bottom; Android and Sailfish draw their whole screen all the time,
+# buffyboard and X only what changes. When the lines have gone (15 s after
+# the file above), buffyboard starts again (it draws all its keys) or X
+# draws every window again (xrefresh).
+(
+	ST=/sys/module/nano7_lcd/parameters/status
+	n=0
+	while [ $n -lt 40 ] && [ -n "$(cat $ST 2>/dev/null)" ]; do sleep 1; n=$((n + 1)); done
+	sleep 1
+	if rc-service -q buffyboard status 2>/dev/null; then
+		rc-service -q buffyboard restart; what=buffyboard
+	else
+		su user -c 'DISPLAY=:0 XAUTHORITY=$HOME/.Xauthority xrefresh' 2>/dev/null; what=X
+	fi
+	echo "pmos: status lines gone after ${n} s, $what drawn again" > /dev/kmsg
+	echo "pmos: status lines gone after ${n} s, $what drawn again" > /dev/hvc0 2>/dev/null
+) </dev/null >/dev/null 2>&1 &

@@ -18,10 +18,15 @@ each against its SHA-256. `LINUX_DL=/folder` reuses tarballs you already have.
 
 ## Build
 
-    make os-tiles SAVE=1   # build/os/linux-os.bin, the kit's iOS/linux.bin (with saving)
+    make os-tiles SAVE=1 SFOS_SYSROOT=WORK/sysroot   # build/os/linux-os.bin, the kit's iOS/linux.bin
     make                   # build/linux-nano7.bin, the older full bundle with its own Linux home
 
-The Home Screen tiles (Android, Sailfish, webOS, Chat and Linux) are apps for nfzerox's
+`SAVE=1` adds Android's saving (ext4, `nand_save.c`). `SFOS_SYSROOT` is Jolla's glibc sysroot
+from `python3 sailfish-real/openlibs.py WORK`: without it the build leaves out sfgl, Sailfish's
+GPU library, and the result differs from the kit's linux.bin.
+
+The Home Screen tiles (Android, Firefox OS, Sailfish, webOS, postmarketOS, TempleOS, Chat and
+Linux) are apps for nfzerox's
 [NanoApps](https://github.com/nfzerox/NanoApps). Everything they add to it is one patch in
 [nanoapps/](nanoapps/).
 
@@ -35,6 +40,9 @@ The Home Screen tiles (Android, Sailfish, webOS, Chat and Linux) are apps for nf
 | `android/mkandroid.py`, `dexpatch.py` | build the Android images from Google's and patch a few framework methods |
 | `sailfish-real/` | builds the Sailfish image from Jolla's packages, and Sailfish's own start script |
 | `webos/` | builds the webOS image from Palm's webOS Doctor, and webOS's start script and screen helpers |
+| `firefoxos/` | builds the Firefox OS image from Mozilla's 2013 builds on Android 4.0's lower half (Gonk), with its stand-in services and GPU library |
+| `pmos/` | builds the postmarketOS image from postmarketOS's and Alpine's packages (`mkpmos.py`), with the iPod's files and the rebuilt buffyboard |
+| `templeos/` | builds QEMU for the iPod (its screen, touch and keyboard in `templeos/qemu/`) and the TempleOS image, a PC saved at TempleOS's command line |
 | `nanoapps/` | the Home Screen tiles, as one patch for nfzerox's NanoApps |
 | `sound/` | the sound card client Android's sound bridge plays through; the older bundle's music player |
 | `bt/`, `sailfish/` | Bluetooth headphones and an earlier open-parts Sailfish, for the older full bundle only |
@@ -52,6 +60,8 @@ Most tests boot a bundle in NanoEmu and drive it with taps and key presses:
     python3 tests/chat_tile_emu.py build/os/linux-os.bin QEMU OUT TINYTALK2.BIN
     python3 tests/android_tile_emu.py 2.3 OUT QEMU --bundle build/os/linux-os.bin --imgs IMAGES
     python3 sailfish-real/tests/sfreal_tile_emu.py sailfish.sqfs build/os/linux-os.bin QEMU OUT
+    python3 pmos/tests/pmos_emu.py build/os/linux-os.bin QEMU OUT pmos.sqfs
+    python3 templeos/tests/templeos_emu.py build/os/linux-os.bin QEMU OUT templeos.sqfs templeos/templeos.sh
 
 `QEMU` is NanoEmu's `qemu-system-arm`. With `QEMU_EXTRA="-icount shift=2"` NanoEmu runs at
 roughly the iPod's speed. Android images come from `python3 android/mkandroid.py 2.3 IMAGES`.
@@ -66,12 +76,15 @@ The copy scripts have host tests that need no iPod (the last three run on a buil
 
 ## Kits
 
-    sh kit/make-os-tiles-kit.sh build/os/linux-os.bin NANOAPPS_PACKAGES TINYTALK2.BIN OUT/os-tiles-19
-    sh kit/make-android-images-kit.sh IMAGES OUT/os-tiles-19 OUT/android-images-16 [IMAGES_4.6.1]
-    sh kit/make-sfos-real-extra.sh OUT/sfos-real-extra-18 BUILT IMAGE_SHA256 OUT/os-tiles-19
-    sh kit/make-webos-kit.sh OUT/webos-5 BUILT WEBOS_TILE_ZIP IMAGE_SHA256 OUT/os-tiles-19
-    sh kit/make-android-save-kit.sh OUT/os-tiles-19 OUT/android-save-2
-    sh kit/make-release.sh OUT OSoniPodNano-1.1 os-tiles-19 android-images-16 sfos-real-extra-18 webos-5 android-save-2
+    sh kit/make-os-tiles-kit.sh build/os/linux-os.bin NANOAPPS_PACKAGES TINYTALK2.BIN OUT/os-tiles-22
+    sh kit/make-android-images-kit.sh IMAGES OUT/os-tiles-22 OUT/android-images-18 [IMAGES_4.6.1]
+    sh kit/make-sfos-real-extra.sh OUT/sfos-real-extra-21 BUILT IMAGE_SHA256 OUT/os-tiles-22
+    sh kit/make-webos-kit.sh OUT/webos-7 BUILT WEBOS_TILE_ZIP IMAGE_SHA256 OUT/os-tiles-22
+    sh kit/make-android-save-kit.sh OUT/os-tiles-22 OUT/android-save-4
+    sh kit/make-pmos-kit.sh PMOS_TILE_ZIP OUT/os-tiles-22 OUT/pmos-4
+    sh kit/make-templeos-kit.sh TEMPLEOS_TILE_ZIP templeos.sqfs OUT/os-tiles-22 OUT/templeos-5
+    sh kit/make-firefoxos-kit.sh FIREFOXOS_PREBUILT OUT/os-tiles-22 OUT/firefoxos-3
+    sh kit/make-release.sh OUT OSoniPodNano-1.2 os-tiles-22 android-images-18 sfos-real-extra-21 webos-7 android-save-4 pmos-4 templeos-5 firefoxos-3
 
 Each script prints its full usage when run without arguments.
 

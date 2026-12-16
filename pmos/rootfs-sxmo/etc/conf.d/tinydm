@@ -1,0 +1,5 @@
+# tinydm on the iPod nano: the user (uid 10000, as postmarketOS's default
+# one) logged in, Sxmo started (/var/lib/tinydm/default-session.desktop).
+# No cgroups in the iPod's kernel: nothing to clean up with them.
+rc_cgroup_cleanup="no"
+AUTOLOGIN_UID=10000

@@ -224,6 +224,35 @@ static void vshade(const struct sf_ctx *c, const struct sf_prog *p, int i, struc
 		o->v.uv[1] = a[1];
 		return;
 	}
+	if (p->vkind == SF_V_GECKO) {
+		/* Gecko's layer: the unit square to the layer's rectangle, the
+		 * layer's transform, moved by the render target's offset in
+		 * flat coordinates, then the projection (LayerManagerOGL's sLayerVS) */
+		float q[4], l[4];
+		const float *rto = U(p, p->u_rto);
+
+		mul4(q, U(p, p->u_quad), a);
+		mul4(l, U(p, p->u_layer), q);
+		if (l[3] != 0 && l[3] != 1) {
+			l[0] /= l[3];
+			l[1] /= l[3];
+			l[2] /= l[3];
+		}
+		for (k = 0; k < 4; k++)
+			l[k] -= rto[k];
+		if (l[3] != 1) {
+			l[0] *= l[3];
+			l[1] *= l[3];
+			l[2] *= l[3];
+		}
+		mul4(o->v.p, m, l);
+		if (p->a_tc >= 0) {
+			attrib(c, p, p->a_tc, i, t);
+			o->v.uv[0] = t[0];
+			o->v.uv[1] = t[1];
+		}
+		return;
+	}
 	if (has_matrix(p))
 		mul4(o->v.p, m, a);
 	else
@@ -506,8 +535,8 @@ static int set_tex(struct pass *q, struct sf_tex *t, const struct sf_gtex *g)
 	q->d.clamp_s = t->clamp_s;
 	q->d.clamp_t = t->clamp_t;
 	q->d.linear = t->mag_lin || t->min_lin;
-	q->su = (float)t->w / (float)(1 << g->lw);
-	q->sv = (float)t->h / (float)(1 << g->lh);
+	q->su = (float)(t->gw ? t->gw : t->w) / (float)(1 << g->lw);
+	q->sv = (float)(t->gh ? t->gh : t->h) / (float)(1 << g->lh);
 	return 0;
 }
 
@@ -1201,7 +1230,11 @@ void sf_trace_frame(int w, int h)
 
 	if (!sf_trace_on())
 		return;
+#ifdef SF_ANDROID
+	snprintf(path, sizeof(path), "/data/local/tmp/sfgl-trace-%d-%dx%d.txt", (int)getpid(), w, h);
+#else
 	snprintf(path, sizeof(path), "/tmp/sfgl-trace-%d-%dx%d.txt", (int)getpid(), w, h);
+#endif
 	cmd[0] = 0;
 	fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
 	if (fd >= 0) {

@@ -1,11 +1,13 @@
 # The Home Screen tiles
 
-The tiles on the iPod's Home Screen (Android, Sailfish, webOS, Chat and Linux) are apps for
+The tiles on the iPod's Home Screen (Android, Firefox OS, Sailfish, webOS, TempleOS, postmarketOS, Chat and Linux) are apps for
 nfzerox's [NanoApps](https://github.com/nfzerox/NanoApps). `tiles.patch` holds everything they
 add to or change in NanoApps, made against its commit `c4e4210` ("Add support for iOS",
 27 Nov 2026):
 
-- `apps/android`, `apps/sailfish`, `apps/webos`, `apps/chat`, `apps/linux`: one tile each
+- `apps/android`, `apps/firefoxos`, `apps/sailfish`, `apps/webos`, `apps/templeos`, `apps/pmos`, `apps/chat`, `apps/linux`: one tile each
+  (Firefox OS's image stays in the Android folder, `android-firefoxos.sqfs`: it is Gonk, Android 4.0's
+  lower half, with Mozilla's system on it, and starts the way Android does)
 - `apps/ios/ios.c` and `n7boot.h`: the code they share, which starts `iOS/linux.bin` with the
   tile's system and, with saving on, finds the flash space Android may write to
 - `tools/`: host tests for that code
