@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Makes the Firefox OS image for the iPod on this computer (a Mac or Linux):
-# images/iPod/Android/android-firefoxos.sqfs, which the Android tile lists
-# as "Firefox OS" next to the Android images. Its inputs:
+# images/iPod/Android/android-firefoxos.sqfs, which the Firefox OS tile
+# starts (next to the Android images, as it starts the way they do). Its inputs:
 # - your Android 4.0 image (the android-images kit made it next to this
 #   kit: ../android-images-*/images/iPod/Android/android-4.0.sqfs; or
 #   ANDROID40=/path/to/android-4.0.sqfs): Gonk, Firefox OS's base;

@@ -15,7 +15,8 @@ driver has no way to write or erase the flash.
 
 ## Build
 
-The Home screen tiles (Android, Sailfish, webOS, Chat, Linux) are apps for nfzerox's
+The Home screen tiles (Android, Firefox OS, Sailfish, webOS, postmarketOS, TempleOS, Chat,
+Linux) are apps for nfzerox's
 NanoApps; what they add to it is in [nanoapps/](../nanoapps/) (one patch against a fixed
 NanoApps commit). Everything they start is built here.
 
@@ -24,8 +25,8 @@ Needs the bare-metal `arm-none-eabi-` GCC (14.2 used), `make`, `curl`,
 
     make                    # -> build/linux-nano7.bin
     make run                # boot it in NanoEmu (console on stdout)
-    make os-tiles           # -> build/os/linux-os.bin: what the
-                            #    Android, Sailfish and Chat Home tiles start
+    make os-tiles           # -> build/os/linux-os.bin: what every
+                            #    Home tile starts
 
 On a Mac (tested on Apple silicon): `brew install make gnu-sed coreutils
 squashfs mtools` and put GNU make, sed and install first on the PATH

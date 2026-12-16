@@ -335,7 +335,8 @@ Built with [Cursor](https://cursor.com) and [Claude Code](https://claude.com/cla
 
 Each source file says its licence on an SPDX-License-Identifier line. That's MIT
 ([LICENSE](LICENSE)) or GPL-2.0 for the kernel drivers and anything else built into the Linux
-kernel or based on GPL programs (text in [LICENSES](LICENSES)). Files without that line are MIT.
+kernel or based on GPL programs (text in [LICENSES](LICENSES)). Files without that line are MIT,
+except the patches to other projects (`*.patch`), which take those projects' licences.
 `vendor/iOSOniPodNano/` and `nanoapps/` keep nfzerox's MIT licence. `android/files/wallpaper-5.0.jpg`
 is the Android 5.0 wallpaper for the Nexus phones from the Android Open Source Project
 (device/moto/shamu, Apache-2.0, text in [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)),

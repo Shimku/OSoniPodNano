@@ -1,6 +1,6 @@
 #!/bin/sh
-# Firefox OS for the iPod (experiment): a Firefox OS image the Android tile
-# starts like its Android images. Gonk, Firefox OS's base (Android's own
+# Firefox OS for the iPod (experiment): a Firefox OS image its own tile
+# starts the way the Android tile starts Android. Gonk, Firefox OS's base (Android's own
 # lower layer without its Java), is our android-4.0 image's; on top of it
 # Mozilla's Firefox OS engine (b2g) and apps (Gaia), with b2g started in
 # place of Android's zygote and surfaceflinger.
