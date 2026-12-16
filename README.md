@@ -1,14 +1,14 @@
 # OSoniPodNano
 
-**Android, Firefox OS, Sailfish OS, webOS, postmarketOS, TempleOS, Linux and a chatbot on the iPod nano 7th generation.**
+**Android, Firefox OS, Sailfish OS, webOS, postmarketOS (Nura), TempleOS, Linux and a chatbot on the iPod nano 7th generation.**
 
-![Android on iPod nano 7](docs/banners/android-on-ipod-nano.png)
+![Android 1.6-5.0, webOS, Sailfish OS, PebbleOS, Firefox OS, Nura (postmarketOS) and TempleOS on the iPod nano 7G](docs/banners/operating-systems.png)
 
 World's smallest Android device? It weighs 31 grams and has 64 MB of RAM
 and a 240 x 432 screen. OSoniPodNano turns it into a tiny computer: seven versions of Android,
-from 1.6 Donut to 5.0 Lollipop, Mozilla's Firefox OS, Jolla's Sailfish OS, Palm's webOS, postmarketOS,
-Terry A. Davis's TempleOS and a Linux shell. How elegant! Hold Home for 2 seconds and
-you're back to your music on the usual iPod OS.
+from 1.6 Donut to 5.0 Lollipop, Mozilla's Firefox OS, Jolla's Sailfish OS, Palm's webOS,
+postmarketOS (Nura), Terry A. Davis's TempleOS and a Linux shell. How elegant! Hold Home for
+2 seconds and you're back to your music on the usual iPod OS.
 
 Contributions are welcome! See [Contributing](#contributing) and join the
 [iOS and NanoApps Discord](https://discord.gg/Er3KJwaCMg). For games and apps that run on the
@@ -28,36 +28,24 @@ Pick what you want. You don't have to install all of it.
   gestures, lock screen, Settings and Calculator.
 - **webOS** 1.4.5 from the Palm Pixi, built from Palm's own webOS Doctor, with its cards,
   launcher, Phone, Clock and Calculator.
+- **PebbleOS**, the real watch system, runs as an app on the iPod's own system, so it comes
+  from [nano7kit](https://github.com/Shimku/nano7kit).
 - **Firefox OS** 1.0, Mozilla's phone system from 2013, built from Mozilla's own archive, with
   its lock screen, home screen, Browser, Gallery, Music, Calendar and Settings.
 - **postmarketOS** 26.12 (now called Nura), the Linux distribution for old phones, built from its
   own packages: its console with a touch keyboard, plus fastfetch, htop and nano.
-- **TempleOS** 5.03, Terry A. Davis's own operating system, in a PC that QEMU emulates on the
-  iPod, with 14 of Terry's games ready to start.
 - **Chat**: TinyTalk 2, a small language model that answers on the iPod with no network.
 - **Linux**: a shell with an on-screen keyboard.
+- **TempleOS** 5.03, Terry A. Davis's own operating system, in a PC that QEMU emulates on the
+  iPod, with 14 of Terry's games ready to start.
 
 You can install just Android, just Chat or all eight tiles, and for Android you pick the
 versions too. It all lives next to your music, and next to
 [iOSOniPodNano](https://github.com/nfzerox/iOSOniPodNano) if you want iOS too.
 
-## Android
-
-![Android 1.6, 2.3, 4.0 and 4.4 on the iPod nano](docs/banners/android-versions.png)
-
-<p>
-  <img src="docs/screens/android-1.6-home.png" width="115" alt="Android 1.6 home">
-  <img src="docs/screens/android-2.2-home.png" width="115" alt="Android 2.2 home">
-  <img src="docs/screens/android-2.3-home.png" width="115" alt="Android 2.3 home">
-  <img src="docs/screens/android-4.0-home.png" width="115" alt="Android 4.0 home">
-  <img src="docs/screens/android-4.2-home.png" width="115" alt="Android 4.2 home">
-  <img src="docs/screens/android-4.4-home.png" width="115" alt="Android 4.4 home">
-  <img src="docs/screens/android-5.0-home.png" width="115" alt="Android 5.0 home">
-</p>
-
 ## How it runs
 
-Timed on my iPod nano 7G (CPU at 684 MHz), from the tap on the tile:
+Timed on my iPod nano 7G (CPU at 684 MHz), from the tap on its tile:
 
 | | Home screen after | In use |
 |---|---|---|
@@ -70,9 +58,11 @@ Timed on my iPod nano 7G (CPU at 684 MHz), from the tap on the tile:
 | Android 5.0 | about 10 min | slow: a minute or so to open an app |
 | Sailfish OS | about 1 min 30 s | responsive, apps open quickly |
 | webOS | about 5 min 30 s | fairly snappy, apps open in seconds |
+| PebbleOS | 5 to 10 s | the touch keys work |
 | Firefox OS | about 1 min 30 s | snappy |
-| postmarketOS | about 40 s | its console and keyboard work fine |
+| postmarketOS (Nura) | about 40 s | its console and keyboard work fine |
 | Chat | a few seconds | 2 to 3 tokens a second |
+| TempleOS | 30 to 40 s | 5 to 8 frames a second, typing is fine, games are too slow |
 
 The nano's GPU (a PowerVR MBX Lite) now has its own Linux driver, and you switch it on with one
 command. Android 4.x and 5.0 use it to put their screens together, Sailfish draws everything with
@@ -82,22 +72,19 @@ Most of the speed comes from saving memory. Each Android image leaves out what t
 use, doesn't start apps you didn't open, closes the ones you leave, and reads its code from flash
 in small pieces.
 
-## Buttons
+## Android
 
-- **Android:** Play is Menu, Sleep/Wake is Back, Home is Home, and the volume buttons set the
-  volume. Hold Home briefly for your recent apps.
-- **Sailfish OS:** swipe in from the edges, like on a Jolla phone. Power turns the screen off and
-  locks it, and Home takes you to the home screen.
-- **webOS:** Home opens the card view, Play/Pause is Back, and Power turns the screen off. Drag
-  the lock up to unlock.
-- **Firefox OS:** Home is Home, Power locks the screen (hold it for the power menu), Play plays or
-  pauses Music, and the volume buttons set the volume.
-- **postmarketOS:** hold the iPod on its side. Play is Enter, and the volume buttons page up and
-  down.
-- **TempleOS:** hold the iPod on its side. Touch is the mouse, like a laptop's trackpad, and a PC
-  keyboard sits on the screen. Home or Power hides and shows the keyboard, the volume buttons
-  zoom, and Play is Enter.
-- **Everywhere:** hold Home for 2 seconds to go back to the iPod.
+![Android 1.6, 2.2, 2.3, 4.0, 4.2, 4.4 and 5.0 on the iPod nano](docs/banners/android-1.6-5.0.png)
+
+<p>
+  <img src="docs/screens/android-1.6-home.png" width="115" alt="Android 1.6 home">
+  <img src="docs/screens/android-2.2-home.png" width="115" alt="Android 2.2 home">
+  <img src="docs/screens/android-2.3-home.png" width="115" alt="Android 2.3 home">
+  <img src="docs/screens/android-4.0-home.png" width="115" alt="Android 4.0 home">
+  <img src="docs/screens/android-4.2-home.png" width="115" alt="Android 4.2 home">
+  <img src="docs/screens/android-4.4-home.png" width="115" alt="Android 4.4 home">
+  <img src="docs/screens/android-5.0-home.png" width="115" alt="Android 5.0 home">
+</p>
 
 ## Your own apps
 
@@ -118,12 +105,6 @@ If you turn saving on (one extra copy step), Android 1.6 to 4.4 keep their setti
 apps' data between starts, in one 64 MB file per version on the iPod. Android only writes into
 those files, the same way the iPod's own software writes, and `--undo` turns saving off again
 after copying Android's data to your computer.
-
-## The time
-
-Every system shows the time in your time zone. The install copies your computer's time zone to
-`iOS/timezone` on the iPod (for example `Europe/London`), so you can edit that file if you want
-a different one.
 
 ## Sailfish OS
 
@@ -155,7 +136,19 @@ webOS Doctor (the Internet Archive still has it). You get the cards, the launche
 Calculator and Help. Apps that need a network or webOS's Java services are left out, since the
 nano has no network and the Java services don't fit in 64 MB.
 
+## PebbleOS
+
+![PebbleOS on the iPod nano: splash, TicToc, timeline, launcher and watch faces](docs/banners/pebbleos.png)
+
+The real PebbleOS (Core Devices' open-source code) also boots on the nano. It runs as a
+NanoApps app instead of its own system, so it lives in nano7kit. On the iPod it boots to the
+TicToc watch face and the touch keys work. Pebble apps and watch faces from Rebble's archive
+run in the emulator so far. See
+[nano7kit's PebbleOS notes](https://github.com/Shimku/nano7kit/blob/cursor/pebbleos/docs/PEBBLEOS.md).
+
 ## Firefox OS
+
+![Firefox OS on the iPod nano: lock screen, Device information and Browser](docs/banners/firefox-os.png)
 
 <p>
   <img src="docs/screens/firefoxos-lock.png" width="130" alt="Firefox OS lock screen">
@@ -172,7 +165,9 @@ You get the lock screen, the home screen, Browser, Gallery, Music, Calendar and 
 has its own tile. Put pictures and songs in the iPod's `Firefox OS` folder and Gallery and Music
 find them.
 
-## postmarketOS
+## postmarketOS (Nura)
+
+![Nura, postmarketOS's new name, on the iPod nano: fastfetch and GNU nano with the touch keyboard](docs/banners/postmarketos-nura.png)
 
 <p>
   <img src="docs/screens/pmos-console.png" width="400" alt="postmarketOS console with fastfetch and the buffyboard keyboard">
@@ -185,7 +180,23 @@ checked by their signatures. You get its console with buffyboard, postmarketOS's
 (rebuilt with a smaller font so its keys fit the nano), OpenRC and apk, plus fastfetch, htop and
 nano to try. You're logged in, and `sudo` needs no password.
 
+## Chat and Linux
+
+<p>
+  <img src="docs/banners/chat.png" width="400" alt="Chat: TinyTalk 2 answering on the iPod">
+  <img src="docs/banners/linux.png" width="400" alt="The Linux tile: a BusyBox shell">
+</p>
+
+**Chat** runs TinyTalk 2 by TheREZOR, a 20 MB language model, on the iPod's own CPU at 2 to 3
+tokens a second. You type on the on-screen keyboard and nothing leaves the iPod. Without the
+model file it falls back to Tiny 2.1, a much smaller model built into Linux.
+
+**Linux** is a BusyBox shell on mainline Linux 6.18, with an on-screen keyboard. The iPod's
+disk is at `/mnt/ipod`, read-only.
+
 ## TempleOS
+
+![TempleOS on the iPod nano: Terry's charter and the start screen with his games](docs/banners/templeos.png)
 
 <p>
   <img src="docs/screens/templeos-start.png" width="400" alt="TempleOS start screen with the games list">
@@ -210,29 +221,28 @@ On my iPod TempleOS draws 5 to 8 frames a second and typing is fine. Its games a
 at 2 frames a second at best and under 1 for the 3D ones, since every frame is TempleOS's own
 drawing code translated from x86 for the iPod's ARM CPU.
 
-## Chat and Linux
+## Buttons
 
-<p>
-  <img src="docs/banners/chat.png" width="400" alt="Chat: TinyTalk 2 answering on the iPod">
-  <img src="docs/banners/linux.png" width="400" alt="The Linux tile: a BusyBox shell">
-</p>
+- **Android:** Play is Menu, Sleep/Wake is Back, Home is Home, and the volume buttons set the
+  volume. Hold Home briefly for your recent apps.
+- **Sailfish OS:** swipe in from the edges, like on a Jolla phone. Power turns the screen off and
+  locks it, and Home takes you to the home screen.
+- **webOS:** Home opens the card view, Play/Pause is Back, and Power turns the screen off. Drag
+  the lock up to unlock.
+- **Firefox OS:** Home is Home, Power locks the screen (hold it for the power menu), Play plays or
+  pauses Music, and the volume buttons set the volume.
+- **postmarketOS (Nura):** hold the iPod on its side. Play is Enter, and the volume buttons page up and
+  down.
+- **TempleOS:** hold the iPod on its side. Touch is the mouse, like a laptop's trackpad, and a PC
+  keyboard sits on the screen. Home or Power hides and shows the keyboard, the volume buttons
+  zoom, and Play is Enter.
+- **Everywhere:** hold Home for 2 seconds to go back to the iPod.
 
-**Chat** runs TinyTalk 2 by TheREZOR, a 20 MB language model, on the iPod's own CPU at 2 to 3
-tokens a second. You type on the on-screen keyboard and nothing leaves the iPod. Without the
-model file it falls back to Tiny 2.1, a much smaller model built into Linux.
+## The time
 
-**Linux** is a BusyBox shell on mainline Linux 6.18, with an on-screen keyboard. The iPod's
-disk is at `/mnt/ipod`, read-only.
-
-## PebbleOS
-
-![PebbleOS on the iPod nano: splash, TicToc, timeline, launcher and watch faces](docs/banners/pebbleos.png)
-
-The real PebbleOS (Core Devices' open-source code) also boots on the nano. It runs as a
-NanoApps app instead of its own system, so it lives in nano7kit. On the iPod it boots to the
-TicToc watch face and the touch keys work. Pebble apps and watch faces from Rebble's archive
-run in the emulator so far. See
-[nano7kit's PebbleOS notes](https://github.com/Shimku/nano7kit/blob/cursor/pebbleos/docs/PEBBLEOS.md).
+Every system shows the time in your time zone. The install copies your computer's time zone to
+`iOS/timezone` on the iPod (for example `Europe/London`), so you can edit that file if you want
+a different one.
 
 ## Before you start
 
