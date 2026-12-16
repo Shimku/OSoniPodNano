@@ -265,9 +265,11 @@ them off again. To pick tiles, run `copy-os-tiles.sh --only android,chat`.
 ## Known limits
 
 - Android 5.0 is slow: about 10 minutes to its home screen and a minute or so to open an app. Its
-  Browser doesn't open.
-- Android 4.4: Play (Menu) opens no menus, and Frozen Bubble draws a box around each bubble,
-  because Android 4.4 drops the transparency of GIF pictures.
+  Browser doesn't open, and neither do apps that show web pages inside them, such as OpenSudoku:
+  the image leaves out Chromium's WebView.
+- Android 4.4: Play (Menu) opens no menus.
+- Android 4.4 and 5.0: Frozen Bubble draws a box around each bubble, because they drop the
+  transparency of GIF pictures.
 - webOS has no on-screen keyboard (webOS 1.4 used the Pixi's keys), and Sailfish has no sound.
 - No Wi-Fi or mobile data; the nano has neither. Bluetooth is in the kernel but untested.
 - Sound comes through the headphone socket (the nano has no speaker), kept at a quiet level.
