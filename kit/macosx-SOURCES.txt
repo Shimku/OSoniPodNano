@@ -1,0 +1,64 @@
+What is in this kit, where it comes from, and its licences
+==========================================================
+
+Licence texts are in LICENSES/. OSoniPodNano's source is at
+https://github.com/Shimku/OSoniPodNano; the parts this kit runs on your
+computer are also in src/.
+
+None of Apple's files are in this kit. mac/make-macosx-image.sh downloads
+the Internet Archive's copy of a PowerPC Mac's disk with Mac OS X 10.1
+installed, https://archive.org/download/mac-ospuma/MacOSPuma.img
+(SHA-1 54d7c82fba0e9e4051e1ad45c7c2d277447c5276, SHA-256
+66ca48c3766141dfa01897b6a57df863360a4faf26e552617bc2d1c9f9b01aa0), and
+makes from it, on your computer only: iPod/MacOSX/cheetah.qcow2 (that
+download, unchanged), disk.qcow2 (the changes made to it), ram.img and
+dev.state (the Mac saved running). Mac OS X is Apple's.
+
+iPod/MacOSX/qemu-system-ppc: QEMU 9.2.4, built for the iPod by
+macosx/build-qemu.sh (in OSoniPodNano), with our changes for the Mac and
+the iPod's display (src/macosx/qemu/: qemu-9.2.4-nano.patch,
+qemu-9.2.4-ppc.patch, nano-display.c with nano-display-timing.patch and
+nano-display-mac.patch, nano-ui.c, nano-ui.h, nano-pv.c, nano-prof.c;
+GPL-2.0). QEMU: GPL-2.0 (GPL-2.0.txt). Linked into it, statically:
+  - GLib 2.82.5: LGPL-2.1-or-later (LGPL-2.1.txt)
+  - pixman 0.44.2: MIT (pixman-COPYING.txt)
+  - zlib 1.3.1: zlib licence (zlib-LICENSE.txt)
+  - PCRE2 10.42 (GLib's fallback): BSD-3-Clause (pcre2-LICENCE.txt)
+  - libffi, meson's port, commit 83d0cfd00d7d37af4b4349511d29f1f0512621b3
+    (GLib's fallback): MIT (libffi-LICENSE.txt)
+  - musl 1.2.5: MIT (musl-COPYRIGHT.txt)
+  The sources, each checked by SHA-256 when it is built (templeos/build-qemu.sh
+  builds the libraries, macosx/build-qemu.sh QEMU):
+  - https://download.qemu.org/qemu-9.2.4.tar.xz
+    f3cc1c4eabfdb288218ac3e33763dbe9e276d8bc890b867a2335d58de2ddd39a
+  - https://download.gnome.org/sources/glib/2.82/glib-2.82.5.tar.xz
+    05c2031f9bdf6b5aba7a06ca84f0b4aced28b19bf1b50c6ab25cc675277cbc3f
+  - https://www.cairographics.org/releases/pixman-0.44.2.tar.gz
+    6349061ce1a338ab6952b92194d1b0377472244208d47ff25bef86fc71973466
+  - https://zlib.net/fossils/zlib-1.3.1.tar.gz
+    9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+  - PCRE2 and libffi through GLib's own subprojects (meson)
+iPod/MacOSX/openbios-ppc: OpenBIOS, as QEMU 9.2.4 ships it (pc-bios; its
+source: roms/openbios in the same tarball): GPL-2.0.
+iPod/MacOSX/qemu_vga.ndrv: QemuMacDrivers' video driver
+(github.com/ozbenh/QemuMacDrivers), as QEMU 9.2.4 ships it, with one entry
+of its display-mode table changed to 1080 x 600 (macosx/build-qemu.sh):
+GPL-2.0.
+iPod/MacOSX/vgabios-stdvga.bin: SeaVGABIOS rel-1.16.3, as QEMU 9.2.4 ships
+it: LGPL-3.0 (LGPL-3.0.txt, GPL-3.0.txt).
+iPod/MacOSX/run.txt.in: how nanokern starts QEMU (MIT).
+
+iPod/iOS/macosx.bin: nanokern (OSoniPodNano's nanokern/, GPL-2.0), with
+OSoniPodNano's shim (MIT) and the iPod's device tree (nano7.dts, GPL-2.0),
+packed as the Linux tiles' bundle is (pack_linux.py). Its touch screen
+code is nfzerox's (vendor/iOSOniPodNano, MIT).
+
+iPod/Apps/MacOSX.nanoapp, the Home tile, is a NanoApps app built from
+NanoApps' iOS app (github.com/nfzerox/NanoApps, with
+src/nanoapps/tiles.patch): MIT (NanoApps-LICENSE.txt).
+
+mac/, src/macosx/, copy-macosx.sh, eject-ipod.sh: OSoniPodNano's (MIT,
+OSoniPodNano-LICENSE.txt). The builder downloads, on your computer:
+QEMU 9.2.4's source (above) for your computer's own QEMU, and from PyPI
+the wheels distlib 0.4.5 (PSF-2.0) and, for python before 3.11, tomli
+2.2.1 (MIT), each checked by SHA-256, for QEMU's configure.

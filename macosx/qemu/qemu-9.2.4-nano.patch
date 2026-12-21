@@ -1,0 +1,289 @@
+diff -ru a/qapi/ui.json b/qapi/ui.json
+--- a/qapi/ui.json
++++ b/qapi/ui.json
+@@ -1504,6 +1504,9 @@
+ #     serial console and QEMU monitors.  (Since 4.0)
+ #
+ # @dbus: Start a D-Bus service for the display.  (Since 7.0)
++#
++# @nano: The iPod nano 7G's screen, touch screen and buttons, with an
++#     on-screen keyboard (OSoniPodNano).
+ #
+ # Since: 2.12
+ ##
+@@ -1517,7 +1520,8 @@
+     { 'name': 'curses', 'if': 'CONFIG_CURSES' },
+     { 'name': 'cocoa', 'if': 'CONFIG_COCOA' },
+     { 'name': 'spice-app', 'if': 'CONFIG_SPICE' },
+-    { 'name': 'dbus', 'if': 'CONFIG_DBUS_DISPLAY' }
++    { 'name': 'dbus', 'if': 'CONFIG_DBUS_DISPLAY' },
++    { 'name': 'nano' }
+   ]
+ }
+ 
+diff -ru a/ui/meson.build b/ui/meson.build
+--- a/ui/meson.build
++++ b/ui/meson.build
+@@ -28,6 +28,8 @@
+ 
+ if host_os == 'linux'
+   system_ss.add(files('input-linux.c', 'udmabuf.c'))
++  # the iPod nano's screen, touch screen and buttons (OSoniPodNano templeos/qemu)
++  system_ss.add(files('nano.c', 'nano-ui.c'))
+ endif
+ system_ss.add(when: cocoa, if_true: files('cocoa.m'))
+ 
+diff -ru a/hw/display/vga.c b/hw/display/vga.c
+--- a/hw/display/vga.c
++++ b/hw/display/vga.c
+@@ -44,6 +44,14 @@
+ 
+ bool have_vga = true;
+ 
++/*
++ * Plane 1 chosen for writing (the sequencer's map mask set to 1): TempleOS
++ * does it once a frame, first, when it copies its screen into the planes
++ * (Adam/Gr/GrScrn.HC: GrUpdateVGAGraphics), changed or not. The iPod
++ * nano's display (ui/nano.c) counts TempleOS's frames by it.
++ */
++unsigned vga_plane1_selects;
++
+ /* 16 state changes per vertical frame @60 Hz */
+ #define VGA_TEXT_CURSOR_PERIOD_MS       (1000 * 2 * 16 / 60)
+ 
+@@ -473,6 +481,9 @@
+         if (s->sr_index == VGA_SEQ_CLOCK_MODE) {
+             s->update_retrace_info(s);
+         }
++        if (s->sr_index == VGA_SEQ_PLANE_WRITE && (val & 0xf) == 1) {
++            qatomic_inc(&vga_plane1_selects);
++        }
+         vga_update_memory_access(s);
+         break;
+     case VGA_PEL_IR:
+@@ -2322,6 +2333,9 @@
+     return vga_mem;
+ }
+ 
++/* TempleOS's last screen copy, native (templeos/qemu/nano-pv.c) */
++#include "nano-pv.c"
++
+ void vga_init(VGACommonState *s, Object *obj, MemoryRegion *address_space,
+               MemoryRegion *address_space_io, bool init_vga_ports)
+ {
+@@ -2344,6 +2358,7 @@
+         portio_list_init(&s->vga_port_list, obj, vga_ports, s, "vga");
+         portio_list_set_flush_coalesced(&s->vga_port_list);
+         portio_list_add(&s->vga_port_list, address_space_io, 0x3b0);
++        nano_pv_init(s, obj, address_space_io);
+     }
+     if (vbe_ports) {
+         portio_list_init(&s->vbe_port_list, obj, vbe_ports, s, "vbe");
+diff -ru a/include/hw/display/vga.h b/include/hw/display/vga.h
+--- a/include/hw/display/vga.h
++++ b/include/hw/display/vga.h
+@@ -22,6 +22,9 @@
+ 
+ extern enum vga_retrace_method vga_retrace_method;
+ 
++/* how often a guest chose plane 1 for writing (vga.c) */
++extern unsigned vga_plane1_selects;
++
+ #define TYPE_VGA_MMIO "vga-mmio"
+ 
+ #endif
+diff -ru a/system/physmem.c b/system/physmem.c
+--- a/system/physmem.c
++++ b/system/physmem.c
+@@ -3005,6 +3005,37 @@
+     return error;
+ }
+ 
++/*
++ * The iPod nano's TempleOS (hw/display/nano-pv.c): a picture written into
++ * guest RAM that is never code. It is marked dirty for the display and for
++ * migration but not for TCG's code tracking: address_space_write would
++ * also throw away the translated code on its first and last pages
++ * (tb_invalidate_phys_range invalidates from each page's start).
++ */
++void nano_ram_write_nocode(hwaddr addr, const void *buf, hwaddr len)
++{
++    RCU_READ_LOCK_GUARD();
++    while (len) {
++        hwaddr l = len, xlat;
++        MemoryRegion *mr = address_space_translate(&address_space_memory, addr, &xlat, &l, true,
++                                                   MEMTXATTRS_UNSPECIFIED);
++
++        if (!l) {
++            return;
++        }
++        if (memory_region_is_ram(mr) && !memory_region_is_rom(mr) && !mr->readonly) {
++            memcpy((uint8_t *)memory_region_get_ram_ptr(mr) + xlat, buf, l);
++            cpu_physical_memory_set_dirty_range(memory_region_get_ram_addr(mr) + xlat, l,
++                                                DIRTY_CLIENTS_NOCODE);
++        } else {
++            address_space_write(&address_space_memory, addr, MEMTXATTRS_UNSPECIFIED, buf, l);
++        }
++        addr += l;
++        buf = (const uint8_t *)buf + l;
++        len -= l;
++    }
++}
++
+ void cpu_physical_memory_rw(hwaddr addr, void *buf,
+                             hwaddr len, bool is_write)
+ {
+diff -ru a/include/exec/cpu-common.h b/include/exec/cpu-common.h
+--- a/include/exec/cpu-common.h
++++ b/include/exec/cpu-common.h
+@@ -140,6 +140,9 @@
+  */
+ void cpu_address_space_destroy(CPUState *cpu, int asidx);
+ 
++/* a picture into guest RAM, never code (system/physmem.c) */
++void nano_ram_write_nocode(hwaddr addr, const void *buf, hwaddr len);
++
+ void cpu_physical_memory_rw(hwaddr addr, void *buf,
+                             hwaddr len, bool is_write);
+ static inline void cpu_physical_memory_read(hwaddr addr,
+diff -ru a/accel/tcg/tb-maint.c b/accel/tcg/tb-maint.c
+--- a/accel/tcg/tb-maint.c
++++ b/accel/tcg/tb-maint.c
+@@ -1221,7 +1221,47 @@
+                                    uintptr_t retaddr)
+ {
+     struct page_collection *pages;
++    tb_page_addr_t start = ram_addr, last = ram_addr + size - 1;
++
++    /*
++     * The iPod nano's TempleOS: its heaps keep data next to code, so most
++     * stores that come here are to a page with code but touch none of it.
++     * Such a store needs nothing from below: looked for in the page's own
++     * list first (the same test as tb_invalidate_phys_page_range__locked),
++     * not after a page collection and a search of all translated code.
++     */
++    if (((start ^ last) & TARGET_PAGE_MASK) == 0) {
++        PageDesc *p = page_find(start >> TARGET_PAGE_BITS);
++        TranslationBlock *tb;
++        PageForEachNext n;
++        bool hit = false;
++
++        if (!p) {
++            return;
++        }
++        page_lock(p);
++        PAGE_FOR_EACH_TB(start, last, p, tb, n) {
++            tb_page_addr_t tb_start, tb_last;
+ 
++            tb_start = tb_page_addr0(tb);
++            tb_last = tb_start + tb->size - 1;
++            if (n == 0) {
++                tb_last = MIN(tb_last, tb_start | ~TARGET_PAGE_MASK);
++            } else {
++                tb_start = tb_page_addr1(tb);
++                tb_last = tb_start + (tb_last & ~TARGET_PAGE_MASK);
++            }
++            if (!(tb_last < start || tb_start > last)) {
++                hit = true;
++                break;
++            }
++        }
++        if (!hit && p->first_tb) {
++            page_unlock(p);
++            return;
++        }
++        page_unlock(p);
++    }
+     pages = page_collection_lock(ram_addr, ram_addr + size - 1);
+     tb_invalidate_phys_page_fast__locked(pages, ram_addr, size, retaddr);
+     page_collection_unlock(pages);
+diff -ru a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -937,11 +937,19 @@
+      * If the next tb has more instructions than we have left to
+      * execute we need to ensure we find/generate a TB with exactly
+      * insns_left instructions in it.
++     *
++     * The iPod nano's TempleOS: the whole TB instead, the timers then
++     * due a few instructions late (its budget grows by as many, so the
++     * instruction count stays exact). A TB of exactly insns_left
++     * instructions was new almost every time (TempleOS's timer is due
++     * 1000 times a second, anywhere in a TB): translating them was a
++     * seventh of the iPod's time and filled the code buffer every 20 s.
+      */
+     if (insns_left > 0 && insns_left < tb->icount)  {
+         assert(insns_left <= CF_COUNT_MASK);
+         assert(cpu->icount_extra == 0);
+-        cpu->cflags_next_tb = (tb->cflags & ~CF_COUNT_MASK) | insns_left;
++        cpu->icount_budget += tb->icount - insns_left;
++        cpu->neg.icount_decr.u16.low = tb->icount;
+     }
+ #endif
+ }
+diff -ru a/accel/tcg/icount-common.c b/accel/tcg/icount-common.c
+--- a/accel/tcg/icount-common.c
++++ b/accel/tcg/icount-common.c
+@@ -226,6 +226,19 @@
+     int shift = qatomic_read(&timers_state.icount_time_shift);
+     return (count + (1 << shift) - 1) >> shift;
+ }
++
++/*
++ * The iPod nano's TempleOS: its Linux wakes QEMU's main loop only every
++ * 10 ms (HZ 100, no high resolution timers), so a warp meant for the next
++ * tick of TempleOS's 1000 Hz timer came up to 10 ms late, the ticks in
++ * between were lost, and TempleOS's clock (its frames, its Beep) slowed
++ * whenever it was idle. A warp now goes no further than the deadline it was
++ * started for (nano_warp_deadline), and while QEMU_CLOCK_VIRTUAL is behind
++ * real time by a deadline or more it goes to that deadline at once
++ * (icount_start_warp_timer): the ticks come one after another, each
++ * answered, until it has caught up.
++ */
++static int64_t nano_warp_deadline;
+ 
+ static void icount_warp_rt(void)
+ {
+@@ -266,7 +279,11 @@
+                 delta = 0;
+             }
+             warp_delta = MIN(warp_delta, delta);
++            if (nano_warp_deadline > 0) {
++                warp_delta = MIN(warp_delta, nano_warp_deadline);
++            }
+         }
++        nano_warp_deadline = 0;
+         qatomic_set_i64(&timers_state.qemu_icount_bias,
+                         timers_state.qemu_icount_bias + warp_delta);
+     }
+@@ -373,11 +390,30 @@
+              * you will not be sending network packets continuously instead of
+              * every 100ms.
+              */
++            if (icount_enabled() == ICOUNT_ADAPTATIVE &&
++                clock - icount_get() >= deadline) {
++                /* behind real time: the next deadline at once (see above) */
++                seqlock_write_lock(&timers_state.vm_clock_seqlock,
++                                   &timers_state.vm_clock_lock);
++                qatomic_set_i64(&timers_state.qemu_icount_bias,
++                                timers_state.qemu_icount_bias + deadline);
++                seqlock_write_unlock(&timers_state.vm_clock_seqlock,
++                                     &timers_state.vm_clock_lock);
++                qemu_clock_notify(QEMU_CLOCK_VIRTUAL);
++                return;
++            }
+             seqlock_write_lock(&timers_state.vm_clock_seqlock,
+                                &timers_state.vm_clock_lock);
+             if (timers_state.vm_clock_warp_start == -1
+                 || timers_state.vm_clock_warp_start > clock) {
+                 timers_state.vm_clock_warp_start = clock;
++                nano_warp_deadline = deadline;
++            } else {
++                int64_t d = clock - timers_state.vm_clock_warp_start + deadline;
++
++                if (nano_warp_deadline <= 0 || d < nano_warp_deadline) {
++                    nano_warp_deadline = d;
++                }
+             }
+             seqlock_write_unlock(&timers_state.vm_clock_seqlock,
+                                  &timers_state.vm_clock_lock);

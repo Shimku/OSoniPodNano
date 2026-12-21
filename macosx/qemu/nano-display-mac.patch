@@ -1,0 +1,63 @@
+--- a/ui/nano.c
++++ b/ui/nano.c
+@@ -150,6 +150,14 @@
+ }
+ 
+ /* the kernel's status lines ("Starting TempleOS") off once it runs */
++/* the guest's name in the log and on the splash (NANO_GUEST, else TempleOS) */
++static const char *guest_name(void)
++{
++    const char *n = getenv("NANO_GUEST");
++
++    return n && *n ? n : "TempleOS";
++}
++
+ static void status_clear(void)
+ {
+     int fd = open("/sys/module/nano7_lcd/parameters/status", O_WRONLY | O_CLOEXEC);
+@@ -192,13 +200,18 @@
+             static int said;
+ 
+             if (!said++) {
+-                nui_splash("TempleOS", "starting (the saved machine loads)");
++                nui_splash(guest_name(), "starting (the saved machine loads)");
+             }
+             goto draw;
+         }
+         running = 1;
+         status_clear();
+-        op_log(NULL, "TempleOS runs");
++        {
++            char m[64];
++
++            snprintf(m, sizeof(m), "%s runs", guest_name());
++            op_log(NULL, m);
++        }
+         nano_switch(dcl, qemu_console_surface(dcl->con));
+     }
+     graphic_hw_update(dcl->con);
+@@ -219,7 +232,7 @@
+         } else if (running && now - fps_ms >= (reports ? 60000u : 10000u)) {
+             char b[64];
+ 
+-            snprintf(b, sizeof(b), "TempleOS draws %.1f frames a second",
++            snprintf(b, sizeof(b), "%s draws %.1f frames a second", guest_name(),
+                      (n - fps_n) * 1000.0 / (now - fps_ms));
+             op_log(NULL, b);
+             reports++;
+@@ -335,6 +348,15 @@
+         ioctl(tty, KDSETMODE, KD_GRAPHICS);    /* the text console stops drawing */
+     }
+     nui_init(fb_back, fb_stride, &ops, NULL);
++    if (getenv("NANO_MAC")) {
++        /* QEMU's ADB keyboard: ctrl is Control, meta_l Command. The key
++         * labelled cmd (NK_CTRL's place) sends Command, ctrl (NK_META) Control */
++        QKeyCode c = qcodes[NK_CTRL];
++
++        qcodes[NK_CTRL] = qcodes[NK_META];
++        qcodes[NK_META] = c;
++        nui_mac();     /* a Mac guest: a trackpad, the whole screen, keyboard hidden */
++    }
+ 
+     ts_fd = open_by_name("touch");
+     bt_fd = open_by_name("buttons");

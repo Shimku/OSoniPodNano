@@ -1,0 +1,35 @@
+/MacOSX/qemu-system-ppc
+-L
+/MacOSX
+-M
+mac99,via=cuda,usb=off,memory-backend=ppc_core99.ram
+-m
+128
+-nic
+none
+-g
+1080x600x16
+-object
+memory-backend-file,id=ppc_core99.ram,size=128M,mem-path=/MacOSX/ram.img,share=on
+-global
+migration.x-ignore-shared=on
+-drive
+file=/MacOSX/disk.qcow2,format=qcow2,media=disk,snapshot=on
+-boot
+c
+-display
+nano
+-monitor
+none
+-serial
+none
+-accel
+tcg,tb-size=64
+-incoming
+file:/MacOSX/dev.state
+env NANO_MAC=1
+env NANO_GUEST=Mac OS X
+env NANO_TB_DILATE=6
+env NANO_CUDA_RING=@CUDA_RING@
+env NANO_WARMUP=1
+nanokern title Mac OS X

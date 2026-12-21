@@ -1,0 +1,2832 @@
+--- a/crypto/random-platform.c
++++ b/crypto/random-platform.c
+@@ -45,7 +45,7 @@
+     }
+ #else
+ # ifdef CONFIG_GETRANDOM
+-    if (getrandom(NULL, 0, 0) == 0) {
++    if (getrandom(NULL, 0, 0x0004 /* GRND_INSECURE */) == 0) {
+         /* Use getrandom() */
+         fd = -1;
+         return 0;
+@@ -78,7 +78,7 @@
+ # ifdef CONFIG_GETRANDOM
+     if (likely(fd < 0)) {
+         while (1) {
+-            ssize_t got = getrandom(buf, buflen, 0);
++            ssize_t got = getrandom(buf, buflen, 0x0004 /* GRND_INSECURE */);
+             if (likely(got == buflen)) {
+                 return 0;
+             }
+--- a/util/qemu-thread-posix.c
++++ b/util/qemu-thread-posix.c
+@@ -505,6 +505,14 @@
+     void *(*start_routine)(void *) = qemu_thread_args->start_routine;
+     void *arg = qemu_thread_args->arg;
+     void *r;
++#ifdef __linux__
++    extern void nano_prof_thread(void) __attribute__((weak));
++
++    /* the iPod's sampling profiler (ui/nano-prof.c): this thread's own CPU time */
++    if (nano_prof_thread) {
++        nano_prof_thread();
++    }
++#endif
+ 
+     /* Attempt to set the threads name; note that this is for debug, so
+      * we're not going to fail if we can't set it.
+--- a/ui/meson.build
++++ b/ui/meson.build
+@@ -29,7 +29,7 @@
+ if host_os == 'linux'
+   system_ss.add(files('input-linux.c', 'udmabuf.c'))
+   # the iPod nano's screen, touch screen and buttons (OSoniPodNano templeos/qemu)
+-  system_ss.add(files('nano.c', 'nano-ui.c'))
++  system_ss.add(files('nano.c', 'nano-ui.c', 'nano-prof.c'))
+ endif
+ system_ss.add(when: cocoa, if_true: files('cocoa.m'))
+ 
+--- a/target/ppc/machine.c
++++ b/target/ppc/machine.c
+@@ -8,6 +8,8 @@
+ #include "migration/cpu.h"
+ #include "qapi/error.h"
+ #include "kvm_ppc.h"
++#include "hw/ppc/ppc.h"
++#include "qemu/timer.h"
+ #include "power8-pmu.h"
+ #include "sysemu/replay.h"
+ 
+@@ -270,7 +272,23 @@
+          * TCG needs to re-start the decrementer timer and/or raise the
+          * interrupt. This works for level-triggered decrementer. Edge
+          * triggered types (including HDEC) would need to carry more state.
++         */
++        /*
++         * The decrementer's value before the save is not kept, and
++         * cpu_ppc_store_decr() compares the new value with it to find an
++         * edge: take it as reaching zero now. A decrementer that had gone
++         * negative (its edge just before the save, the exception not yet
++         * taken) then raises its exception again, and a positive one gets
++         * its timer from now; without this a CPU dozing until the
++         * decrementer (Mac OS X's idle loop) could sleep for good after a
++         * restore (OSoniPodNano, 18 Dec 2026).
+          */
++        cpu_ppc_tb_anchor();    /* the guest's time from here (NANO_TB_DILATE) */
++        if (env->tb_env && env->tb_env->decr_freq) {
++            env->tb_env->decr_next = muldiv64(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
++                                              env->tb_env->decr_freq,
++                                              NANOSECONDS_PER_SECOND);
++        }
+         cpu_ppc_store_decr(env, env->spr[SPR_DECR]);
+         pmu_mmcr01a_updated(env);
+     }
+--- a/hw/ppc/ppc.c
++++ b/hw/ppc/ppc.c
+@@ -495,21 +495,82 @@
+  * up. Rounding down could cause the timer to fire before the TB
+  * value has been reached.
+  */
++/*
++ * The iPod nano: the guest's time (its timebase and decrementer) can run
++ * NANO_TB_DILATE times slower than QEMU's virtual clock, from the moment
++ * the machine was restored (cpu_ppc_tb_anchor(), from cpu_post_load()).
++ * A Mac too slow for its own 100 Hz clock then does that much less of its
++ * timer work in a real second, and waits that much longer (in real time)
++ * before it takes an app for one that does not answer.
++ */
++static int64_t nano_dil = 1, nano_v0;
++
++void cpu_ppc_tb_anchor(void)
++{
++    const char *e = getenv("NANO_TB_DILATE");
++
++    nano_v0 = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    if (e && atoi(e) > 1 && atoi(e) <= 16) {
++        nano_dil = atoi(e);
++    }
++}
++
++static int64_t nano_guest_ns(int64_t clock)
++{
++    return nano_dil == 1 ? clock : nano_v0 + (clock - nano_v0) / nano_dil;
++}
++
++static int64_t nano_host_ns(int64_t g)
++{
++    return nano_dil == 1 ? g : nano_v0 + (g - nano_v0) * nano_dil;
++}
++
+ static uint64_t ns_to_tb(uint32_t freq, int64_t clock)
+ {
+-    return muldiv64(clock, freq, NANOSECONDS_PER_SECOND);
++    return muldiv64(nano_guest_ns(clock), freq, NANOSECONDS_PER_SECOND);
+ }
+ 
+ /* virtual clock in TB ticks, not adjusted by TB offset */
+ static int64_t tb_to_ns_round_up(uint32_t freq, uint64_t tb)
+ {
+-    return muldiv64_round_up(tb, NANOSECONDS_PER_SECOND, freq);
++    return nano_host_ns(muldiv64_round_up(tb, NANOSECONDS_PER_SECOND, freq));
+ }
+ 
+ uint64_t cpu_ppc_get_tb(ppc_tb_t *tb_env, uint64_t vmclk, int64_t tb_offset)
+ {
+     /* TB time in tb periods */
+     return ns_to_tb(tb_env->tb_freq, vmclk) + tb_offset;
++}
++
++/*
++ * The iPod nano: Mac OS X reads the timebase in each of its locks, and
++ * ns_to_tb()'s 64-bit divisions are a library call on the iPod's CPU. From
++ * a base taken at most 2 s before, the ticks since are one 32 x 32 bit
++ * multiply (never more than the exact count, and never backwards)
++ */
++static uint64_t nano_tb_ticks(ppc_tb_t *tb_env, int64_t vmclk)
++{
++    static int64_t base_clk = INT64_MIN, base_dil, base_v0;
++    static uint64_t base_tb, last;
++    static uint32_t base_freq, mult;
++    uint64_t d = (uint64_t)(vmclk - base_clk), t;
++
++    if (base_clk == INT64_MIN || vmclk < base_clk || d >= (1ULL << 31) ||
++        base_freq != tb_env->tb_freq || base_dil != nano_dil || base_v0 != nano_v0) {
++        base_clk = vmclk;
++        base_tb = ns_to_tb(tb_env->tb_freq, vmclk);
++        base_freq = tb_env->tb_freq;
++        base_dil = nano_dil;
++        base_v0 = nano_v0;
++        mult = (uint32_t)(((uint64_t)tb_env->tb_freq << 32) / (NANOSECONDS_PER_SECOND * (uint64_t)nano_dil));
++        d = 0;
++    }
++    t = base_tb + (((uint64_t)(uint32_t)d * mult) >> 32);
++    if (t < last) {
++        t = last;
++    }
++    last = t;
++    return t;
+ }
+ 
+ uint64_t cpu_ppc_load_tbl (CPUPPCState *env)
+@@ -521,8 +582,7 @@
+         return env->spr[SPR_TBL];
+     }
+ 
+-    tb = cpu_ppc_get_tb(tb_env, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
+-                        tb_env->tb_offset);
++    tb = nano_tb_ticks(tb_env, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)) + tb_env->tb_offset;
+     trace_ppc_tb_load(tb);
+ 
+     return tb;
+@@ -533,8 +593,8 @@
+     ppc_tb_t *tb_env = env->tb_env;
+     uint64_t tb;
+ 
+-    tb = cpu_ppc_get_tb(tb_env, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
+-                        tb_env->tb_offset);
++    /* the same count as cpu_ppc_load_tbl's, for a consistent TBU, TBL pair */
++    tb = nano_tb_ticks(tb_env, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)) + tb_env->tb_offset;
+     trace_ppc_tb_load(tb);
+ 
+     return tb >> 32;
+--- a/include/hw/ppc/ppc.h
++++ b/include/hw/ppc/ppc.h
+@@ -54,6 +54,7 @@
+                                                */
+ 
+ uint64_t cpu_ppc_get_tb(ppc_tb_t *tb_env, uint64_t vmclk, int64_t tb_offset);
++void cpu_ppc_tb_anchor(void);
+ void cpu_ppc_tb_init(CPUPPCState *env, uint32_t freq);
+ void cpu_ppc_tb_reset(CPUPPCState *env);
+ void cpu_ppc_tb_free(CPUPPCState *env);
+--- a/migration/options.c
++++ b/migration/options.c
+@@ -196,6 +196,8 @@
+                         MIGRATION_CAPABILITY_SWITCHOVER_ACK),
+     DEFINE_PROP_MIG_CAP("x-dirty-limit", MIGRATION_CAPABILITY_DIRTY_LIMIT),
+     DEFINE_PROP_MIG_CAP("mapped-ram", MIGRATION_CAPABILITY_MAPPED_RAM),
++    /* nanokern: the guest RAM file stays out of the saved state (-global) */
++    DEFINE_PROP_MIG_CAP("x-ignore-shared", MIGRATION_CAPABILITY_X_IGNORE_SHARED),
+     DEFINE_PROP_END_OF_LIST(),
+ };
+ 
+--- a/hw/input/adb-mouse.c
++++ b/hw/input/adb-mouse.c
+@@ -41,6 +41,16 @@
+     QemuInputHandlerState *hs;
+     int buttons_state, last_buttons_state;
+     int dx, dy, dz;
++    /*
++     * The iPod nano's display (ui/nano-ui.c) moves the pointer by pushing it
++     * into a corner and then by the distance to the finger. Summed in dx, dy
++     * before the Mac polls, the two cancel and the corner is never reached:
++     * each sync is one step here (a move or a button change), polled in
++     * order, so the Mac sees the push, then the move, then the click.
++     */
++    int bdx, bdy, ev_buttons;
++    int qdx[64], qdy[64], qbtn[64];
++    int qh, qn;
+ };
+ 
+ 
+@@ -70,9 +80,9 @@
+     case INPUT_EVENT_KIND_REL:
+         move = evt->u.rel.data;
+         if (move->axis == INPUT_AXIS_X) {
+-            s->dx += move->value;
++            s->bdx += move->value;
+         } else if (move->axis == INPUT_AXIS_Y) {
+-            s->dy += move->value;
++            s->bdy += move->value;
+         }
+         break;
+ 
+@@ -80,9 +90,9 @@
+         btn = evt->u.btn.data;
+         if (bmap[btn->button]) {
+             if (btn->down) {
+-                s->buttons_state |= bmap[btn->button];
++                s->ev_buttons |= bmap[btn->button];
+             } else {
+-                s->buttons_state &= ~bmap[btn->button];
++                s->ev_buttons &= ~bmap[btn->button];
+             }
+         }
+         break;
+@@ -93,15 +103,35 @@
+     }
+ }
+ 
++/* the events since the last sync: one step at the end of the queue */
++static void adb_mouse_sync(DeviceState *dev)
++{
++    MouseState *s = (MouseState *)dev;
++    int last = s->qn ? s->qbtn[(s->qh + s->qn - 1) % 64] : s->buttons_state;
++    int i;
++
++    if (!s->bdx && !s->bdy && s->ev_buttons == last) {
++        return;
++    }
++    if (s->qn == 64) {
++        i = (s->qh + 63) % 64;      /* full: into the last step */
++        s->qdx[i] += s->bdx;
++        s->qdy[i] += s->bdy;
++        s->qbtn[i] = s->ev_buttons;
++    } else {
++        i = (s->qh + s->qn++) % 64;
++        s->qdx[i] = s->bdx;
++        s->qdy[i] = s->bdy;
++        s->qbtn[i] = s->ev_buttons;
++    }
++    s->bdx = s->bdy = 0;
++}
++
+ static const QemuInputHandler adb_mouse_handler = {
+     .name  = "QEMU ADB Mouse",
+     .mask  = INPUT_EVENT_MASK_BTN | INPUT_EVENT_MASK_REL,
+     .event = adb_mouse_handle_event,
+-    /*
+-     * We do not need the .sync handler because unlike e.g. PS/2 where async
+-     * mouse events are sent over the serial port, an ADB mouse is constantly
+-     * polled by the host via the adb_mouse_poll() callback.
+-     */
++    .sync  = adb_mouse_sync,
+ };
+ 
+ static int adb_mouse_poll(ADBDevice *d, uint8_t *obuf)
+@@ -109,6 +139,33 @@
+     MouseState *s = ADB_MOUSE(d);
+     int dx, dy;
+ 
++    /* the step before done: the next one */
++    if (s->dx == 0 && s->dy == 0 && s->last_buttons_state == s->buttons_state && s->qn) {
++        s->dx = s->qdx[s->qh];
++        s->dy = s->qdy[s->qh];
++        s->buttons_state = s->qbtn[s->qh];
++        s->qh = (s->qh + 1) % 64;
++        s->qn--;
++        if (getenv("NANO_TRACE")) {
++            fprintf(stderr, "adb mouse: step %d %d buttons %d (%d more)\n",
++                    s->dx, s->dy, s->buttons_state, s->qn);
++        }
++    }
++    /*
++     * As much of the moves after it as one packet carries, while they keep
++     * its buttons and its way (each axis): the Mac takes few packets a
++     * second (cuda.c), and the screen's edges hold the pointer back the
++     * same for one sum as for its parts
++     */
++    while (s->qn && s->qbtn[s->qh] == s->buttons_state &&
++           s->last_buttons_state == s->buttons_state &&
++           s->dx > -63 && s->dx < 63 && s->dy > -63 && s->dy < 63 &&
++           (long)s->qdx[s->qh] * s->dx >= 0 && (long)s->qdy[s->qh] * s->dy >= 0) {
++        s->dx += s->qdx[s->qh];
++        s->dy += s->qdy[s->qh];
++        s->qh = (s->qh + 1) % 64;
++        s->qn--;
++    }
+     if (s->last_buttons_state == s->buttons_state &&
+         s->dx == 0 && s->dy == 0) {
+         return 0;
+@@ -144,6 +201,9 @@
+ 
+     obuf[0] = dy;
+     obuf[1] = dx;
++    if (getenv("NANO_TRACE")) {
++        fprintf(stderr, "adb mouse: packet %d %d\n", (int8_t)(dx << 1) >> 1, (int8_t)(dy << 1) >> 1);
++    }
+     return 2;
+ }
+ 
+@@ -155,10 +215,15 @@
+ 
+     if ((buf[0] & 0x0f) == ADB_FLUSH) {
+         /* flush mouse fifo */
++        if (getenv("NANO_TRACE")) {
++            fprintf(stderr, "adb mouse: flushed (%d %d and %d steps)\n", s->dx, s->dy, s->qn);
++        }
+         s->buttons_state = s->last_buttons_state;
+         s->dx = 0;
+         s->dy = 0;
+         s->dz = 0;
++        s->qn = 0;
++        s->bdx = s->bdy = 0;
+         trace_adb_device_mouse_flush();
+         return 0;
+     }
+@@ -239,8 +304,8 @@
+ {
+     MouseState *s = ADB_MOUSE(d);
+ 
+-    return !(s->last_buttons_state == s->buttons_state &&
+-             s->dx == 0 && s->dy == 0);
++    return s->qn || !(s->last_buttons_state == s->buttons_state &&
++                      s->dx == 0 && s->dy == 0);
+ }
+ 
+ static void adb_mouse_reset(DeviceState *dev)
+@@ -252,6 +317,8 @@
+     d->devaddr = ADB_DEVID_MOUSE;
+     s->last_buttons_state = s->buttons_state = 0;
+     s->dx = s->dy = s->dz = 0;
++    s->qn = s->qh = 0;
++    s->bdx = s->bdy = s->ev_buttons = 0;
+ }
+ 
+ static const VMStateDescription vmstate_adb_mouse = {
+--- a/hw/input/adb.c
++++ b/hw/input/adb.c
+@@ -55,6 +55,9 @@
+ 
+     cmd = buf[0] & 0xf;
+     if (cmd == ADB_BUSRESET) {
++        if (getenv("NANO_TRACE")) {
++            fprintf(stderr, "adb: bus reset\n");
++        }
+         for (i = 0; i < s->nb_devices; i++) {
+             d = s->devices[i];
+             adb_device_reset(d);
+--- a/hw/misc/macio/cuda.c
++++ b/hw/misc/macio/cuda.c
+@@ -24,6 +24,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "exec/address-spaces.h"
+ #include "hw/irq.h"
+ #include "hw/qdev-properties.h"
+ #include "migration/vmstate.h"
+@@ -108,6 +109,64 @@
+     timer_mod(s->sr_delay_timer, expire);
+ }
+ 
++/*
++ * The iPod nano: Mac OS X 10.0's CUDA driver keeps the autopoll packets it
++ * has read in a ring of 8 for its work loop and drops what does not fit. A
++ * slow Mac (QEMU on the iPod) falls behind on a quick swipe and loses moves,
++ * clicks and key releases that way. So a packet goes no
++ * sooner than NANO_AP_GAP_MIN after the last one, longer when the Mac was
++ * slow to read that one; the mouse and keyboard keep what they have meanwhile.
++ */
++/* how long the Mac took to read the last one, for the display's figures */
++int nano_cuda_gap_ms;
++#define NANO_AP_GAP_MIN (40 * SCALE_MS)
++#define NANO_AP_GAP_RING (20 * SCALE_MS)
++
++/*
++ * Better than a guess of the Mac's pace: the ring itself. NANO_CUDA_RING
++ * is "PA:VTABLE[:IN]", the physical address of the saved Mac's AppleCuda
++ * object and the vtable pointer it starts with (checked: another saved Mac
++ * turns this off); its ring's write and read indices are at IN and IN + 4
++ * (mod 8; IN is 0x100 in Mac OS X 10.0, 0x108 in 10.1: mach_kernel's
++ * cuda_process_response, serviceAutopolls). A packet goes only with two
++ * slots free (one more for the packet still being stored).
++ */
++static hwaddr nano_ring_pa, nano_ring_in = 0x100;
++static int nano_ring_on = -1;
++
++static bool nano_ring_full(void)
++{
++    uint32_t in, out;
++
++    if (nano_ring_on < 0) {
++        const char *e = getenv("NANO_CUDA_RING");
++        unsigned long pa, vt, in;
++
++        nano_ring_on = 0;
++        if (e && sscanf(e, "%lx:%lx:%lx", &pa, &vt, &in) == 3 && in < 0x1000) {
++            nano_ring_in = in;
++        }
++        if (e && sscanf(e, "%lx:%lx", &pa, &vt) == 2) {
++            if (ldl_be_phys(&address_space_memory, pa) == vt) {
++                nano_ring_pa = pa;
++                nano_ring_on = 1;
++            } else {
++                fprintf(stderr, "cuda: no AppleCuda at %s, paced by time only\n", e);
++            }
++        }
++    }
++    if (!nano_ring_on) {
++        return false;
++    }
++    in = ldl_be_phys(&address_space_memory, nano_ring_pa + nano_ring_in);
++    out = ldl_be_phys(&address_space_memory, nano_ring_pa + nano_ring_in + 4);
++    if (in > 7 || out > 7) {
++        return false;
++    }
++    return ((out - in - 1) & 7) < 2;
++}
++#define NANO_AP_GAP_MAX (160 * SCALE_MS)
++
+ /* NOTE: TIP and TREQ are negated */
+ static void cuda_update(CUDAState *s)
+ {
+@@ -142,6 +201,13 @@
+                     if (s->data_in_index >= s->data_in_size) {
+                         ms->b = (ms->b | TREQ);
+                         adb_autopoll_unblock(adb_bus);
++                        if (s->nano_ap_reading) {
++                            /* a Mac slow to read it is slow to use it */
++                            int64_t t = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - s->nano_ap_sent;
++                            s->nano_ap_gap = MIN(3 * t, NANO_AP_GAP_MAX);    /* the floor where it is used */
++                            nano_cuda_gap_ms = t / SCALE_MS;
++                            s->nano_ap_reading = false;
++                        }
+                     }
+                     cuda_delay_set_sr_int(s);
+                 }
+@@ -193,6 +259,10 @@
+         trace_cuda_packet_send_data(i, data[i]);
+     }
+ 
++    if (s->data_in_index < s->data_in_size && getenv("NANO_TRACE")) {
++        fprintf(stderr, "cuda: a packet not read yet replaced (%d of %d bytes read)\n",
++                s->data_in_index, s->data_in_size);
++    }
+     memcpy(s->data_in, data, len);
+     s->data_in_size = len;
+     s->data_in_index = 0;
+@@ -206,11 +276,29 @@
+     ADBBusState *adb_bus = &s->adb_bus;
+     uint8_t obuf[ADB_MAX_OUT_LEN + 2];
+     int olen;
++    int64_t now;
+ 
++    /*
++     * The last packet not read yet: a new one would overwrite it, and a slow
++     * Mac (on the iPod nano) loses mouse moves that way. The devices keep
++     * what they have until the next poll.
++     */
++    if (s->data_in_index < s->data_in_size) {
++        return;
++    }
++    now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    if (nano_ring_full()) {
++        return;     /* the Mac's ring has no room: the devices keep it */
++    }
++    if (now - s->nano_ap_sent < MAX(s->nano_ap_gap, nano_ring_on > 0 ? NANO_AP_GAP_RING : NANO_AP_GAP_MIN)) {
++        return;
++    }
+     olen = adb_poll(adb_bus, obuf + 2, adb_bus->autopoll_mask);
+     if (olen > 0) {
+         obuf[0] = ADB_PACKET;
+         obuf[1] = 0x40; /* polled data */
++        s->nano_ap_sent = now;
++        s->nano_ap_reading = true;
+         cuda_send_packet_to_host(s, obuf, olen + 2);
+     }
+ }
+@@ -503,6 +591,50 @@
+     }
+ };
+ 
++/*
++ * The iPod nano: input must never stop for good. A Mac that leaves a packet
++ * unread, or autopolling blocked by a transfer it never finishes (seen
++ * once after a restore on the slow iPod), gets nothing more from CUDA: no
++ * mouse, no keys. Each second, if input is held up so and no byte moved
++ * either way since the last look: its interrupt again; the fifth time,
++ * the transfer is dropped and autopolling goes on.
++ */
++static void nano_cuda_watch(void *opaque)
++{
++    CUDAState *s = opaque;
++    MOS6522State *ms = MOS6522(&s->mos6522_cuda);
++    ADBBusState *adb_bus = &s->adb_bus;
++    bool in = s->data_in_index < s->data_in_size;
++    bool blocked = adb_bus->autopoll_blocked;
++
++    uint32_t progress = (uint32_t)s->data_in_index | (uint32_t)s->data_in_size << 8 |
++                        (uint32_t)s->data_out_index << 16;
++
++    if ((in || blocked) && progress == s->nano_acc_seen) {
++        s->nano_stall++;
++        if (s->nano_stall >= 2) fprintf(stderr, "cuda: input held up %d s (packet %d of %d read, %d out, autopoll %s)\n",
++                s->nano_stall, s->data_in_index, s->data_in_size, s->data_out_index,
++                blocked ? "blocked" : "free");
++        if (s->nano_stall >= 5) {
++            s->data_in_size = s->data_in_index = 0;
++            s->data_out_index = 0;
++            ms->b |= TREQ;      /* nothing to read (TREQ is negated) */
++            s->nano_ap_reading = false;
++            if (blocked) {
++                adb_autopoll_unblock(adb_bus);
++            }
++            s->nano_stall = 0;
++            fprintf(stderr, "cuda: input restarted\n");
++        } else if (in) {
++            cuda_delay_set_sr_int(s);
++        }
++    } else {
++        s->nano_stall = 0;
++    }
++    s->nano_acc_seen = progress;
++    timer_mod(s->nano_watch, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + NANOSECONDS_PER_SECOND);
++}
++
+ static void cuda_reset(DeviceState *dev)
+ {
+     CUDAState *s = CUDA(dev);
+@@ -537,6 +669,9 @@
+     s->sr_delay_ns = 20 * SCALE_US;
+ 
+     adb_register_autopoll_callback(adb_bus, cuda_adb_poll, s);
++
++    s->nano_watch = timer_new_ns(QEMU_CLOCK_VIRTUAL, nano_cuda_watch, s);
++    timer_mod(s->nano_watch, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + NANOSECONDS_PER_SECOND);
+ }
+ 
+ static void cuda_init(Object *obj)
+--- a/include/hw/misc/macio/cuda.h
++++ b/include/hw/misc/macio/cuda.h
+@@ -98,6 +98,15 @@
+     qemu_irq irq;
+     uint8_t data_in[128];
+     uint8_t data_out[16];
++
++    /* the iPod nano: autopoll packets paced (cuda.c, cuda_adb_poll) */
++    int64_t nano_ap_sent;   /* when the last one went (virtual clock, ns) */
++    int64_t nano_ap_gap;    /* the least time from it to the next one */
++    bool nano_ap_reading;   /* the Mac has not read all of it yet */
++    /* the iPod nano: the watchdog that keeps input going (cuda.c) */
++    QEMUTimer *nano_watch;
++    uint32_t nano_acc_seen;     /* the transfer's place at the last look */
++    int nano_stall;
+ };
+ 
+ #endif /* CUDA_H */
+--- a/target/ppc/excp_helper.c
++++ b/target/ppc/excp_helper.c
+@@ -33,6 +33,7 @@
+ #include "sysemu/tcg.h"
+ #include "exec/helper-proto.h"
+ #include "exec/cpu_ldst.h"
++#include "tcg/tcg.h"
+ #endif
+ 
+ /*****************************************************************************/
+@@ -1619,7 +1620,199 @@
+     g_assert_not_reached();
+ }
+ #endif /* TARGET_PPC64 */
++
++/*
++ * The iPod nano (NANO_GSTAT=1): what the Mac does, in the log every 10 s:
++ * its exceptions by kind and its system calls by number (r0: Mach traps
++ * below 0, BSD calls above). With NANO_PROF, nano-prof.c's samples in
++ * translated code give the Mac code that ran (nano_gprof_resolve, _dump).
++ */
++static int nano_gstat = -1;
++static unsigned nano_sc[512], nano_last_excp[POWERPC_EXCP_NB];
+ 
++/* NANO_WATCH: kernel PCs whose callers are counted (translate.c) */
++uint32_t nano_watch_pcs[8];
++int nano_watch_n;
++static struct { uint32_t lr; unsigned n; } nano_wl[8][64];
++static unsigned nano_wcount[8];
++
++static void __attribute__((constructor)) nano_watch_init(void)
++{
++    const char *e = getenv("NANO_WATCH");
++
++    while (e && *e && nano_watch_n < 8) {
++        nano_watch_pcs[nano_watch_n++] = strtoul(e, (char **)&e, 16);
++        while (*e == ',') {
++            e++;
++        }
++    }
++}
++
++void helper_nano_watch(CPUPPCState *env, uint32_t i)
++{
++    uint32_t lr = env->lr;
++
++    nano_wcount[i]++;
++    for (int k = 0; k < 64; k++) {
++        if (nano_wl[i][k].lr == lr || !nano_wl[i][k].n) {
++            nano_wl[i][k].lr = lr;
++            nano_wl[i][k].n++;
++            return;
++        }
++    }
++}
++static int64_t nano_gstat_t;
++
++static void nano_gstat_excp(CPUPPCState *env, int excp)
++{
++    int64_t now;
++    char b[512];
++    int k = 0;
++
++    if (nano_gstat < 0) {
++        nano_gstat = getenv("NANO_GSTAT") != NULL;
++    }
++    if (!nano_gstat) {
++        return;
++    }
++    if (excp == POWERPC_EXCP_SYSCALL) {
++        int32_t r0 = (int32_t)env->gpr[0];
++
++        if (r0 >= -256 && r0 < 256) {
++            nano_sc[r0 + 256]++;
++        }
++    }
++    now = qemu_clock_get_ns(QEMU_CLOCK_REALTIME);
++    if (!nano_gstat_t) {
++        nano_gstat_t = now;
++    }
++    if (now - nano_gstat_t < 10 * NANOSECONDS_PER_SECOND) {
++        return;
++    }
++    k += snprintf(b + k, sizeof(b) - k, "gstat %.1fs:", (now - nano_gstat_t) / 1e9);
++    for (int i = 0; i < POWERPC_EXCP_NB && k < 300; i++) {
++        unsigned d = env->excp_stats[i] - nano_last_excp[i];
++
++        if (d) {
++            k += snprintf(b + k, sizeof(b) - k, " %s %u", powerpc_excp_name(i), d);
++        }
++        nano_last_excp[i] = env->excp_stats[i];
++    }
++    {
++        extern unsigned nano_tb_gen, nano_tb_gen_insns, nano_tb_inval, nano_tb_flushes;
++        static unsigned g0, i0, v0;
++
++        CPUState *cs = env_cpu(env);
++
++        k += snprintf(b + k, sizeof(b) - k, "; translated %u blocks (%u insns), invalidated %u, cache flushes %u; TLB",
++                      nano_tb_gen - g0, nano_tb_gen_insns - i0, nano_tb_inval - v0, nano_tb_flushes);
++        for (int m = 0; m < 3; m++) {
++            k += snprintf(b + k, sizeof(b) - k, " %u",
++                          (unsigned)((cs->neg.tlb.f[m].mask >> CPU_TLB_ENTRY_BITS) + 1));
++        }
++        g0 = nano_tb_gen; i0 = nano_tb_gen_insns; v0 = nano_tb_inval;
++    }
++    k += snprintf(b + k, sizeof(b) - k, "; calls");
++    for (int t = 0; t < 10 && k < 480; t++) {
++        int best = -1;
++
++        for (int i = 0; i < 512; i++) {
++            if (nano_sc[i] && (best < 0 || nano_sc[i] > nano_sc[best])) {
++                best = i;
++            }
++        }
++        if (best < 0) {
++            break;
++        }
++        k += snprintf(b + k, sizeof(b) - k, " %d:%u", best - 256, nano_sc[best]);
++        nano_sc[best] = 0;
++    }
++    memset(nano_sc, 0, sizeof(nano_sc));
++    fprintf(stderr, "%s\n", b);
++    for (int i = 0; i < nano_watch_n; i++) {
++        k = snprintf(b, sizeof(b), "gwatch %08x %u:", nano_watch_pcs[i], nano_wcount[i]);
++        for (int t = 0; t < 12 && k < 480; t++) {
++            int best = -1;
++
++            for (int j = 0; j < 64; j++) {
++                if (nano_wl[i][j].n && (best < 0 || nano_wl[i][j].n > nano_wl[i][best].n)) {
++                    best = j;
++                }
++            }
++            if (best < 0) {
++                break;
++            }
++            k += snprintf(b + k, sizeof(b) - k, " %08x:%u", nano_wl[i][best].lr, nano_wl[i][best].n);
++            nano_wl[i][best].n = 0;
++        }
++        memset(nano_wl[i], 0, sizeof(nano_wl[i]));
++        nano_wcount[i] = 0;
++        fprintf(stderr, "%s\n", b);
++    }
++    nano_gstat_t = now;
++}
++
++/* the Mac code behind nano-prof.c's samples in translated code: 64-byte
++ * buckets of the translated blocks' start, the kernel's and the apps' */
++struct nano_gp { uint32_t key; unsigned n; };
++static struct nano_gp nano_gp[16384];
++static unsigned nano_gp_k, nano_gp_u, nano_gp_miss;
++
++void nano_gprof_resolve(const uintptr_t *pcs, int n);
++void nano_gprof_resolve(const uintptr_t *pcs, int n)
++{
++    for (int i = 0; i < n; i++) {
++        TranslationBlock *tb = tcg_tb_lookup(pcs[i]);
++        uint32_t key, h;
++
++        if (!tb) {
++            nano_gp_miss++;
++            continue;
++        }
++        key = ((uint32_t)tb->pc & ~63u) | ((tb->flags >> HFLAGS_PR) & 1);
++        if (key & 1) {
++            nano_gp_u++;
++        } else {
++            nano_gp_k++;
++        }
++        for (h = (key * 2654435761u) >> 18; ; h = (h + 1) & 16383) {
++            if (nano_gp[h].key == key || !nano_gp[h].n) {
++                nano_gp[h].key = key;
++                nano_gp[h].n++;
++                break;
++            }
++        }
++    }
++}
++
++void nano_gprof_dump(void (*out)(const char *));
++void nano_gprof_dump(void (*out)(const char *))
++{
++    char b[128];
++    unsigned tot = nano_gp_k + nano_gp_u;
++
++    snprintf(b, sizeof(b), "gprof: Mac kernel %u, apps %u, not found %u\n", nano_gp_k, nano_gp_u, nano_gp_miss);
++    out(b);
++    for (int t = 0; t < 60 && tot; t++) {
++        int best = -1;
++
++        for (int i = 0; i < 16384; i++) {
++            if (nano_gp[i].n && (best < 0 || nano_gp[i].n > nano_gp[best].n)) {
++                best = i;
++            }
++        }
++        if (best < 0) {
++            break;
++        }
++        snprintf(b, sizeof(b), "gprof: %s 0x%08x %u\n", nano_gp[best].key & 1 ? "app" : "kern",
++                 nano_gp[best].key & ~1u, nano_gp[best].n);
++        out(b);
++        nano_gp[best].n = 0;
++    }
++    memset(nano_gp, 0, sizeof(nano_gp));
++    nano_gp_k = nano_gp_u = nano_gp_miss = 0;
++}
++
+ static void powerpc_excp(PowerPCCPU *cpu, int excp)
+ {
+     CPUPPCState *env = &cpu->env;
+@@ -1633,6 +1826,7 @@
+                   " => %s (%d) error=%02x\n", env->nip, powerpc_excp_name(excp),
+                   excp, env->error_code);
+     env->excp_stats[excp]++;
++    nano_gstat_excp(env, excp);
+ 
+     switch (env->excp_model) {
+     case POWERPC_EXCP_40x:
+@@ -2159,6 +2353,19 @@
+ void ppc_maybe_interrupt(CPUPPCState *env)
+ {
+     CPUState *cs = env_cpu(env);
++
++    /*
++     * The iPod nano (nanokern): every mtmsr and rfi comes here, and Mac OS X
++     * turns its interrupts on and off all the time. With nothing pending
++     * and nothing asked of the CPU the answer is "nothing", without taking
++     * the big lock each time. (A device that raises a line later decides
++     * again under the lock in ppc_set_irq, with the MSR already written.)
++     */
++    smp_mb();
++    if (!qatomic_read(&env->pending_interrupts) &&
++        !(qatomic_read(&cs->interrupt_request) & CPU_INTERRUPT_HARD)) {
++        return;
++    }
+     BQL_LOCK_GUARD();
+ 
+     if (ppc_next_unmasked_interrupt(env)) {
+--- a/target/ppc/helper.h
++++ b/target/ppc/helper.h
+@@ -11,6 +11,7 @@
+ #if !defined(CONFIG_USER_ONLY)
+ DEF_HELPER_2(store_msr, void, env, tl)
+ DEF_HELPER_1(ppc_maybe_interrupt, void, env)
++DEF_HELPER_2(nano_watch, void, env, i32)
+ DEF_HELPER_1(rfi, void, env)
+ DEF_HELPER_1(40x_rfci, void, env)
+ DEF_HELPER_1(rfci, void, env)
+--- a/accel/tcg/translator.c
++++ b/accel/tcg/translator.c
+@@ -201,17 +201,24 @@
+     /*
+      * Manage can_do_io for the translation block: set to false before
+      * the first insn and set to true before the last insn.
++     *
++     * The iPod nano: only with -icount, as before QEMU 8.2. Without it a
++     * device register read in the middle of a block (Mac OS X's interrupt
++     * controller, CUDA) threw the block away and ran it again one
++     * instruction at a time, and every block paid two stores for it.
+      */
+-    if (db->num_insns == 1) {
+-        tcg_debug_assert(first_insn_start == db->insn_start);
+-    } else {
+-        tcg_debug_assert(first_insn_start != db->insn_start);
+-        tcg_ctx->emit_before_op = first_insn_start;
+-        set_can_do_io(db, false);
++    if (cflags & CF_USE_ICOUNT) {
++        if (db->num_insns == 1) {
++            tcg_debug_assert(first_insn_start == db->insn_start);
++        } else {
++            tcg_debug_assert(first_insn_start != db->insn_start);
++            tcg_ctx->emit_before_op = first_insn_start;
++            set_can_do_io(db, false);
++        }
++        tcg_ctx->emit_before_op = db->insn_start;
++        set_can_do_io(db, true);
++        tcg_ctx->emit_before_op = NULL;
+     }
+-    tcg_ctx->emit_before_op = db->insn_start;
+-    set_can_do_io(db, true);
+-    tcg_ctx->emit_before_op = NULL;
+ 
+     /* May be used by disas_log or plugin callbacks. */
+     tb->size = db->pc_next - db->pc_first;
+--- a/target/ppc/cpu.h
++++ b/target/ppc/cpu.h
+@@ -1281,6 +1281,30 @@
+     uint32_t tlb_need_flush; /* Delayed flush needed */
+ #define TLB_NEED_LOCAL_FLUSH   0x1
+ #define TLB_NEED_GLOBAL_FLUSH  0x2
++#define TLB_NEED_SR_FLUSH      0x4 /* nano_sr_pending's TLBs */
++#define TLB_NEED_NANO_SETS     0x8 /* nano_tlbie_sets' entries */
++    /*
++     * The iPod nano: the 32-bit MMU's two translated TLBs (mmu_idx 0, the
++     * user's, and 1, the kernel's) each kept with the segment registers
++     * they were filled under, so that a switch of segments and back (Mac OS
++     * X's kernel loads its own on every entry, with translation off) needs
++     * no flush, and a change drops only the changed segments' entries
++     * (helper_regs.c, nano_sr_enter; accel/tcg/cputlb.c, nano_seg)
++     */
++    target_ulong nano_sr_snap[2][16];
++    uint32_t nano_sr_gen, nano_snap_gen[2];
++    uint8_t nano_snap_ok[2];    /* 1 filled under nano_sr_snap; 0, 2 empty */
++    uint8_t nano_sr_pending;    /* segments changed while in use: flush these */
++    uint16_t nano_sr_pend_segs[2];  /* and which segments (registers) changed */
++    /*
++     * The iPod nano: the congruence classes (a G4's TLB has 64 sets, by
++     * the page number's low 6 bits) that tlbie invalidated since the last
++     * flush. QEMU flushed every TLB for each tlbie (at the next sync), and
++     * Mac OS X runs one for each page it maps or unmaps: half of all the
++     * flushes, each with the refills after it, on the iPod a large share of
++     * its time (nanocache). A real G4 drops those sets only (one CPU)
++     */
++    uint64_t nano_tlbie_sets;
+ #endif
+ 
+     /* Other registers */
+--- a/target/ppc/helper_regs.c
++++ b/target/ppc/helper_regs.c
+@@ -237,11 +237,105 @@
+     hflags |= hreg_compute_pmu_hflags_value(env);
+ 
+     return hflags | (msr & msr_mask);
++}
++
++#ifndef CONFIG_USER_ONLY
++/* accel/tcg/cputlb.c: a block's instruction MMU index, from its hflags */
++extern int (*nano_tb_immu_idx)(const TranslationBlock *tb);
++static int nano_ppc_tb_immu_idx(const TranslationBlock *tb)
++{
++    return (tb->flags >> HFLAGS_IMMU_IDX) & 7;
++}
++
++/* the translated TLBs (mmu_idx 0 and 1) in use now, as a mask */
++static unsigned nano_sr_groups(CPUPPCState *env)
++{
++    unsigned i = (env->hflags >> HFLAGS_IMMU_IDX) & 7, d = (env->hflags >> HFLAGS_DMMU_IDX) & 7;
++
++    return (i < 2 ? 1u << i : 0) | (d < 2 ? 1u << d : 0);
++}
++
++/*
++ * A translated TLB about to be used: if it was filled under other segment
++ * registers than the CPU has now, it is flushed and kept with these
++ */
++void tlb_flush_nano_segs(CPUState *cpu, int mmu_idx, uint16_t segs);  /* accel/tcg/cputlb.c */
++void nano_seg_enable(void);
++
++static void nano_sr_enter(CPUPPCState *env)
++{
++    unsigned g = nano_sr_groups(env);
++
++    nano_tb_immu_idx = nano_ppc_tb_immu_idx;
++    nano_seg_enable();
++
++    for (int k = 0; k < 2; k++) {
++        if (!(g & (1u << k))) {
++            continue;
++        }
++        /* (0: as the CPU was made, or reset: empty too) */
++        if (env->nano_snap_ok[k] == 1) {
++            if (env->nano_snap_gen[k] == env->nano_sr_gen) {
++                continue;
++            }
++            if (!memcmp(env->nano_sr_snap[k], env->sr, sizeof(env->nano_sr_snap[k]))) {
++                env->nano_snap_gen[k] = env->nano_sr_gen;
++                continue;
++            }
++            {
++                /* only the segments whose registers differ (cputlb.c's nano_seg) */
++                uint16_t m = 0;
++
++                for (int r = 0; r < 16; r++) {
++                    m |= (env->nano_sr_snap[k][r] != env->sr[r]) << r;
++                }
++                tlb_flush_nano_segs(env_cpu(env), k, m);
++            }
++        }
++        memcpy(env->nano_sr_snap[k], env->sr, sizeof(env->nano_sr_snap[k]));
++        env->nano_snap_gen[k] = env->nano_sr_gen;
++        env->nano_snap_ok[k] = 1;
++    }
+ }
+ 
++/* every TLB flushed: each is empty, and the ones in use start now */
++static void nano_sr_flushed_all(CPUPPCState *env)
++{
++    env->nano_snap_ok[0] = env->nano_snap_ok[1] = 2;
++    env->nano_sr_pending = 0;
++    env->nano_sr_pend_segs[0] = env->nano_sr_pend_segs[1] = 0;
++    env->tlb_need_flush &= ~TLB_NEED_SR_FLUSH;
++    nano_sr_enter(env);
++}
++
++/* helper_store_sr: a segment register changed */
++void nano_sr_changed(CPUPPCState *env, int srnum)
++{
++    unsigned g = nano_sr_groups(env);
++
++    env->nano_sr_gen++;
++    if (g) {
++        /* in use: filled under both, so that segment flushed at the next
++         * context synchronisation, as the whole TLB was */
++        env->nano_sr_pending |= g;
++        for (int k = 0; k < 2; k++) {
++            if (g & (1u << k)) {
++                env->nano_sr_pend_segs[k] |= 1u << (srnum & 15);
++            }
++        }
++        env->tlb_need_flush |= TLB_NEED_SR_FLUSH;
++    }
++}
++#endif
++
+ void hreg_compute_hflags(CPUPPCState *env)
+ {
+     env->hflags = hreg_compute_hflags_value(env);
++#ifndef CONFIG_USER_ONLY
++    if (env->mmu_model == POWERPC_MMU_32B) {
++        nano_sr_enter(env);
++    }
++#endif
+ }
+ 
+ /*
+@@ -308,7 +402,17 @@
+         value |= env->msr & (1 << MSR_ME);
+     }
+     if ((value ^ env->msr) & (R_MSR_IR_MASK | R_MSR_DR_MASK)) {
+-        cpu_interrupt_exittb(cs);
++        /*
++         * The iPod nano: from the CPU's own thread (mtmsr, rfi: their block
++         * ends here anyway) the exit flag is enough, without the big lock
++         * cpu_interrupt_exittb() takes; Mac OS X turns translation off and
++         * on around each exception
++         */
++        if (qemu_cpu_is_self(cs)) {
++            qatomic_set(&cs->neg.icount_decr.u16.high, -1);
++        } else {
++            cpu_interrupt_exittb(cs);
++        }
+     }
+     if ((env->mmu_model == POWERPC_MMU_BOOKE ||
+          env->mmu_model == POWERPC_MMU_BOOKE206) &&
+@@ -336,6 +440,18 @@
+     if (is_book3s_arch2x(env) && ((value >> MSR_PR) & 1)) {
+         value |= (1 << MSR_EE) | (1 << MSR_DR) | (1 << MSR_IR);
+     }
++    /*
++     * The iPod nano: Mac OS X's kernel turns interrupts off and on (MSR[EE])
++     * around each of its locks, thousands of times a second. When nothing
++     * else changes, the hflags stay as they are (EE and RI are not in
++     * them): only the check for an interrupt that can now be taken
++     */
++    if (!((value ^ env->msr) & ~(target_ulong)((1ULL << MSR_EE) | (1ULL << MSR_RI))) &&
++        !FIELD_EX64(value, MSR, POW)) {
++        env->msr = value;
++        ppc_maybe_interrupt(env);
++        return 0;
++    }
+ #endif
+     env->msr = value;
+     hreg_compute_hflags(env);
+@@ -364,15 +480,33 @@
+     env->spr[SPR_405_SLER] = val;
+ }
+ 
++void tlb_flush_nano_sets(CPUState *cpu, uint64_t sets);  /* accel/tcg/cputlb.c */
++
+ void check_tlb_flush(CPUPPCState *env, bool global)
+ {
+     CPUState *cs = env_cpu(env);
++
++    /*
++     * The iPod nano: one CPU with the 32-bit MMU, and nothing but tlbies
++     * since the last flush (tlbie asks for a global one too): those
++     * tlbies' sets only (below), as a G4 does
++     */
++    if (global && (env->tlb_need_flush & TLB_NEED_GLOBAL_FLUSH) &&
++        env->mmu_model == POWERPC_MMU_32B && CPU_NEXT(first_cpu) == NULL &&
++        !(env->tlb_need_flush & TLB_NEED_LOCAL_FLUSH)) {
++        env->tlb_need_flush &= ~TLB_NEED_GLOBAL_FLUSH;
++    }
+ 
+     /* Handle global flushes first */
+     if (global && (env->tlb_need_flush & TLB_NEED_GLOBAL_FLUSH)) {
+         env->tlb_need_flush &= ~TLB_NEED_GLOBAL_FLUSH;
+         env->tlb_need_flush &= ~TLB_NEED_LOCAL_FLUSH;
+         tlb_flush_all_cpus_synced(cs);
++        if (env->mmu_model == POWERPC_MMU_32B) {
++            nano_sr_flushed_all(env);
++        }
++        env->tlb_need_flush &= ~TLB_NEED_NANO_SETS;
++        env->nano_tlbie_sets = 0;
+         return;
+     }
+ 
+@@ -380,6 +514,43 @@
+     if (env->tlb_need_flush & TLB_NEED_LOCAL_FLUSH) {
+         env->tlb_need_flush &= ~TLB_NEED_LOCAL_FLUSH;
+         tlb_flush(cs);
++        if (env->mmu_model == POWERPC_MMU_32B) {
++            nano_sr_flushed_all(env);
++        }
++        env->tlb_need_flush &= ~TLB_NEED_NANO_SETS;
++        env->nano_tlbie_sets = 0;
++    }
++
++    /* the tlbies' sets (mmu_helper.c) */
++    if (env->tlb_need_flush & TLB_NEED_NANO_SETS) {
++        uint64_t sets = env->nano_tlbie_sets;
++
++        env->tlb_need_flush &= ~TLB_NEED_NANO_SETS;
++        env->nano_tlbie_sets = 0;
++        tlb_flush_nano_sets(cs, sets);
++    }
++
++    /* The translated TLBs whose segments changed while in use */
++    if (env->tlb_need_flush & TLB_NEED_SR_FLUSH) {
++        unsigned p = env->nano_sr_pending;
++
++        env->tlb_need_flush &= ~TLB_NEED_SR_FLUSH;
++        env->nano_sr_pending = 0;
++        for (int k = 0; k < 2; k++) {
++            if (p & (1u << k)) {
++                /* the changed segments' entries only: the rest is as it
++                 * was under the registers now, the snapshot from here */
++                tlb_flush_nano_segs(cs, k, env->nano_sr_pend_segs[k]);
++                env->nano_sr_pend_segs[k] = 0;
++                /* not empty: kept, as filled under the registers now (the
++                 * snapshot was current when it came into use, and every
++                 * change since is in nano_sr_pend_segs) */
++                memcpy(env->nano_sr_snap[k], env->sr, sizeof(env->nano_sr_snap[k]));
++                env->nano_snap_gen[k] = env->nano_sr_gen;
++                env->nano_snap_ok[k] = 1;
++            }
++        }
++        nano_sr_enter(env);
+     }
+ }
+ #endif /* !CONFIG_USER_ONLY */
+--- a/target/ppc/translate.c
++++ b/target/ppc/translate.c
+@@ -4229,10 +4229,13 @@
+ 
+ #if !defined(CONFIG_USER_ONLY)
+     TCGv t0, t1;
++    TCGv_i32 pend;
++    TCGLabel *slow = gen_new_label(), *done = gen_new_label();
+     target_ulong mask = 0xFFFFFFFF;
+ 
+     t0 = tcg_temp_new();
+     t1 = tcg_temp_new();
++    pend = tcg_temp_new_i32();
+ 
+     translator_io_start(&ctx->base);
+     if (ctx->opcode & 0x00010000) {
+@@ -4241,23 +4244,45 @@
+     } else {
+         /* mtmsr does not alter S, ME, or LE */
+         mask &= ~((1ULL << MSR_LE) | (1ULL << MSR_ME) | (1ULL << MSR_S));
+-
+-        /*
+-         * XXX: we need to update nip before the store if we enter
+-         *      power saving mode, we will exit the loop directly from
+-         *      ppc_store_msr
+-         */
+-        gen_update_nip(ctx, ctx->base.pc_next);
+     }
+ 
+     tcg_gen_andi_tl(t0, cpu_gpr[rS(ctx->opcode)], mask);
+     tcg_gen_andi_tl(t1, cpu_msr, ~mask);
+     tcg_gen_or_tl(t0, t0, t1);
++
++    /*
++     * The iPod nano: Mac OS X's kernel turns interrupts off and on (MSR[EE])
++     * around each of its locks. When EE is all that changes, here in the
++     * translated code: no helper, no end of the block (the CPU's flags stay
++     * as they are, as wrteei does); turned on with an interrupt waiting,
++     * ppc_maybe_interrupt() and the end of the block so it is taken now.
++     * Any other change: helper_store_msr() and the end of the block, as
++     * before
++     */
++    tcg_gen_xor_tl(t1, t0, cpu_msr);
++    tcg_gen_andi_tl(t1, t1, ~(target_ulong)(1ULL << MSR_EE));
++    tcg_gen_brcondi_tl(TCG_COND_NE, t1, 0, slow);
++    tcg_gen_mov_tl(cpu_msr, t0);
++    tcg_gen_andi_tl(t1, t0, 1ULL << MSR_EE);
++    tcg_gen_brcondi_tl(TCG_COND_EQ, t1, 0, done);
++    tcg_gen_ld_i32(pend, tcg_env, offsetof(CPUPPCState, pending_interrupts));
++    tcg_gen_brcondi_i32(TCG_COND_EQ, pend, 0, done);
++    gen_helper_ppc_maybe_interrupt(tcg_env);
++    gen_update_nip(ctx, ctx->base.pc_next);
++    tcg_gen_lookup_and_goto_ptr();
+ 
++    gen_set_label(slow);
++    /*
++     * XXX: we need to update nip before the store if we enter
++     *      power saving mode, we will exit the loop directly from
++     *      ppc_store_msr
++     */
++    gen_update_nip(ctx, ctx->base.pc_next);
+     gen_helper_store_msr(tcg_env, t0);
++    /* machine state (may have) changed: on to the next block (looked up) */
++    tcg_gen_lookup_and_goto_ptr();
+ 
+-    /* Must stop the translation as machine state (may have) changed */
+-    ctx->base.is_jmp = DISAS_EXIT_UPDATE;
++    gen_set_label(done);
+ #endif
+ }
+ 
+@@ -6552,6 +6577,23 @@
+               ctx->base.pc_next, ctx->mem_idx, (int)msr_ir);
+ 
+     ctx->cia = pc = ctx->base.pc_next;
++#if !defined(CONFIG_USER_ONLY)
++    {
++        /*
++         * The iPod nano (NANO_WATCH=PC,PC..., kernel addresses): each time
++         * the guest's kernel runs one of these, its caller (LR) is counted
++         * (excp_helper.c, in the "gstat" lines)
++         */
++        extern uint32_t nano_watch_pcs[8];
++        extern int nano_watch_n;
++
++        for (int i = 0; i < nano_watch_n; i++) {
++            if (!ctx->pr && nano_watch_pcs[i] == (uint32_t)pc) {
++                gen_helper_nano_watch(tcg_env, tcg_constant_i32(i));
++            }
++        }
++    }
++#endif
+     insn = translator_ldl_swap(env, dcbase, pc, need_byteswap(ctx));
+     ctx->base.pc_next = pc += 4;
+ 
+--- a/target/ppc/helper_regs.h
++++ b/target/ppc/helper_regs.h
+@@ -22,6 +22,9 @@
+ 
+ void hreg_swap_gpr_tgpr(CPUPPCState *env);
+ void hreg_compute_hflags(CPUPPCState *env);
++#ifndef CONFIG_USER_ONLY
++void nano_sr_changed(CPUPPCState *env, int srnum);
++#endif
+ void hreg_update_pmu_hflags(CPUPPCState *env);
+ void cpu_interrupt_exittb(CPUState *cs);
+ int hreg_store_msr(CPUPPCState *env, target_ulong value, int alter_hv);
+--- a/target/ppc/mmu_helper.c
++++ b/target/ppc/mmu_helper.c
+@@ -311,8 +311,15 @@
+          * the geometry of their TLBs and some OSes take that into
+          * account, we just mark the TLB to be flushed later (context
+          * synchronizing event or sync instruction on 32-bit).
++         * The iPod nano: with one CPU, that class only (a G4's 64 sets:
++         * cpu.h's nano_tlbie_sets), as a real G4 does
+          */
+-        env->tlb_need_flush |= TLB_NEED_LOCAL_FLUSH;
++        if (CPU_NEXT(first_cpu) == NULL) {
++            env->nano_tlbie_sets |= 1ull << ((addr >> TARGET_PAGE_BITS) & 63);
++            env->tlb_need_flush |= TLB_NEED_NANO_SETS;
++        } else {
++            env->tlb_need_flush |= TLB_NEED_LOCAL_FLUSH;
++        }
+         break;
+     default:
+         /* Should never reach here with other MMU models */
+@@ -376,7 +383,11 @@
+             }
+         }
+ #else
+-        env->tlb_need_flush |= TLB_NEED_LOCAL_FLUSH;
++        if (env->mmu_model == POWERPC_MMU_32B) {
++            nano_sr_changed(env, srnum);  /* the iPod nano: see helper_regs.c */
++        } else {
++            env->tlb_need_flush |= TLB_NEED_LOCAL_FLUSH;
++        }
+ #endif
+     }
+ }
+--- a/accel/tcg/tb-maint.c
++++ b/accel/tcg/tb-maint.c
+@@ -756,6 +756,11 @@
+ #endif /* CONFIG_USER_ONLY */
+ 
+ /* flush all the translation blocks */
++/* the iPod nano: blocks invalidated (their guest code written), for gstat */
++unsigned nano_tb_inval;
++/* the iPod nano: the flushes so far, for the display's load figures */
++unsigned nano_tb_flushes;
++
+ static void do_tb_flush(CPUState *cpu, run_on_cpu_data tb_flush_count)
+ {
+     bool did_flush = false;
+@@ -773,7 +778,22 @@
+ 
+     qht_reset_size(&tb_ctx.htable, CODE_GEN_HTABLE_SIZE);
+     tb_remove_all();
++
++    /*
++     * The iPod nano: the translation cache full (-accel tcg,tb-size) means
++     * every block is translated again, so its log says when; a flush with
++     * the cache mostly empty (the one after a restore) is not counted
++     */
++    {
++        extern void nano_tbc_flushed(void);
+ 
++        nano_tbc_flushed();     /* the saved cache's code is gone */
++    }
++    if (tcg_code_size() >= tcg_code_capacity() / 2) {
++        nano_tb_flushes++;
++        fprintf(stderr, "qemu: translation cache full, flushed (%u so far)\n",
++                nano_tb_flushes);
++    }
+     tcg_region_reset_all();
+     /* XXX: flush processor icache at this point if cache flush is expensive */
+     qatomic_inc(&tb_ctx.tb_flush_count);
+@@ -893,6 +913,9 @@
+             if (qatomic_read(&jc->array[h].tb) == tb) {
+                 qatomic_set(&jc->array[h].tb, NULL);
+             }
++            if (jc->nano_fast[h].host == tb->tc.ptr) {
++                nano_fast_clear(jc, h);
++            }
+         }
+     }
+ }
+@@ -940,6 +963,7 @@
+ 
+     qatomic_set(&tb_ctx.tb_phys_invalidate_count,
+                 tb_ctx.tb_phys_invalidate_count + 1);
++    nano_tb_inval++;
+ }
+ 
+ static void tb_phys_invalidate__locked(TranslationBlock *tb)
+--- a/accel/tcg/cputlb.c
++++ b/accel/tcg/cputlb.c
+@@ -40,6 +40,7 @@
+ #include "exec/translate-all.h"
+ #include "trace.h"
+ #include "tb-hash.h"
++#include "tb-jmp-cache.h"
+ #include "internal-common.h"
+ #include "internal-target.h"
+ #ifdef CONFIG_PLUGIN
+@@ -166,6 +167,7 @@
+     i0 = tb_jmp_cache_hash_page(page_addr);
+     for (i = 0; i < TB_JMP_PAGE_SIZE; i++) {
+         qatomic_set(&jc->array[i0 + i].tb, NULL);
++        nano_fast_clear(jc, i0 + i);
+     }
+ }
+ 
+@@ -294,6 +296,8 @@
+     memset(desc->vtable, -1, sizeof(desc->vtable));
+ }
+ 
++static inline void nano_seg_reset(int mmu_idx);
++
+ static void tlb_flush_one_mmuidx_locked(CPUState *cpu, int mmu_idx,
+                                         int64_t now)
+ {
+@@ -302,6 +306,7 @@
+ 
+     tlb_mmu_resize_locked(desc, fast, now);
+     tlb_mmu_flush_locked(desc, fast);
++    nano_seg_reset(mmu_idx);    /* the iPod nano: its segments' lists (below) start again */
+ }
+ 
+ static void tlb_mmu_init(CPUTLBDesc *desc, CPUTLBDescFast *fast, int64_t now)
+@@ -370,10 +375,280 @@
+     CPU_FOREACH(cpu) {
+         if (cpu != src) {
+             async_run_on_cpu(cpu, fn, d);
++        }
++    }
++}
++
++/*
++ * The iPod nano: a target may say through which MMU index a translated
++ * block was fetched (QEMU-ppc: nano_tb_immu_idx, set in helper_regs.c); a
++ * flush of some indexes then keeps the jump cache's blocks of the others,
++ * whose translations did not change. Mac OS X flushes its user TLB at each
++ * process switch, and the jump cache would lose its kernel's blocks too.
++ */
++int (*nano_tb_immu_idx)(const TranslationBlock *tb);
++
++uint32_t nano_jc_gen[16][16];
++static uint32_t nano_jc_epoch;   /* every generation given out is new (no slot comes back) */
++
++static void nano_jc_bump(CPUJumpCache *jc, int idx, uint16_t segs)
++{
++    for (int s = 0; s < 16; s++) {
++        if ((segs >> s) & 1) {
++            nano_jc_gen[idx][s] = ++nano_jc_epoch;
++        }
++    }
++    if (unlikely(nano_jc_epoch >= (1u << 27))) {
++        /* the generations about to run out: every slot cleared, all start again */
++        for (int i = 0; i < TB_JMP_CACHE_SIZE; i++) {
++            qatomic_set(&jc->array[i].tb, NULL);
++            nano_fast_clear(jc, i);
++        }
++        memset(nano_jc_gen, 0, sizeof(nano_jc_gen));
++        nano_jc_epoch = 0;
++    }
++}
++
++void nano_flush_jmp_cache_idx(CPUState *cpu, uint16_t idxmap)
++{
++    CPUJumpCache *jc = cpu->tb_jmp_cache;
++
++    if (unlikely(jc == NULL)) {
++        return;
++    }
++    /* each flushed index's slots dead by their generation (tb-jmp-cache.h),
++     * and those whose index is not known (15) with any */
++    idxmap |= 1u << 15;
++    for (int k = 0; k < 16; k++) {
++        if ((idxmap >> k) & 1) {
++            nano_jc_bump(jc, k, 0xffff);
++        }
++    }
++}
++
++void nano_flush_jmp_cache_segs(CPUState *cpu, int mmu_idx, uint16_t segs)
++{
++    CPUJumpCache *jc = cpu->tb_jmp_cache;
++
++    if (unlikely(jc == NULL)) {
++        return;
++    }
++    nano_jc_bump(jc, mmu_idx < 15 ? mmu_idx : 15, segs);
++    nano_jc_bump(jc, 15, 0xffff);
++}
++
++/*
++ * The iPod nano: for the 32-bit PowerPC MMU (target/ppc/helper_regs.c), a
++ * TLB entry depends only on its page table and its 256 MB segment's
++ * register, so when segment registers change only that segment's entries
++ * go (tlb_flush_nano_segs): Mac OS X's kernel moves its window on user
++ * memory (segment 14) for each copy in or out, and switches the user
++ * segments at each process switch, and each of those flushed the whole
++ * TLB (nanocache: with the refills after them, the largest cost of all on
++ * the iPod). For MMU indexes 0 and 1, each segment's list of the slots
++ * filled with its pages since that segment was last flushed; a list that
++ * overflows is replaced by a look at every slot.
++ */
++#define NANO_SEG_IDX 2
++#define NANO_SEG_MAX 256
++static struct nano_seglist {
++    uint16_t n;
++    bool over;
++    uint16_t slot[NANO_SEG_MAX];
++} nano_seg[NANO_SEG_IDX][16];
++static bool nano_seg_on;
++
++void nano_seg_enable(void);
++void nano_seg_enable(void)
++{
++    if (!nano_seg_on) {
++        /* slots filled before now are in no list: each segment looks at all once */
++        for (int k = 0; k < NANO_SEG_IDX; k++) {
++            for (int s = 0; s < 16; s++) {
++                nano_seg[k][s].over = true;
++            }
++        }
++        nano_seg_on = true;
++    }
++}
++
++static inline void nano_seg_add(int mmu_idx, vaddr addr, unsigned index)
++{
++    struct nano_seglist *l;
++
++    if (!nano_seg_on || mmu_idx >= NANO_SEG_IDX) {
++        return;
++    }
++    l = &nano_seg[mmu_idx][(addr >> 28) & 15];
++    if (l->n < NANO_SEG_MAX && index <= UINT16_MAX) {
++        l->slot[l->n++] = index;
++    } else {
++        l->over = true;
++    }
++}
++
++static inline void nano_seg_reset(int mmu_idx)
++{
++    if (mmu_idx < NANO_SEG_IDX) {
++        for (int s = 0; s < 16; s++) {
++            nano_seg[mmu_idx][s].n = 0;
++            nano_seg[mmu_idx][s].over = false;
++        }
++    }
++}
++
++/* NANO_FLUSHLOG (a measuring build): how often the TLBs are flushed, and which */
++static struct { int on; unsigned calls, all, idx[16], pages, segs; } nano_fl = { -1 };
++static void nano_fl_note(uint16_t asked, int page)
++{
++    if (nano_fl.on < 0) {
++        nano_fl.on = getenv("NANO_FLUSHLOG") != NULL;
++    }
++    if (!nano_fl.on) {
++        return;
++    }
++    if (page) {
++        nano_fl.pages += page == 1;
++        nano_fl.segs += page == 2;
++        if (page == 2 && (nano_fl.segs % 1000) == 0) {
++            fprintf(stderr, "qemu: segment flushes %u\n", nano_fl.segs);
++        }
++        return;
++    }
++    nano_fl.calls++;
++    if ((asked & ALL_MMUIDX_BITS) == ALL_MMUIDX_BITS) {
++        nano_fl.all++;
++    } else {
++        for (int i = 0; i < 16; i++) {
++            nano_fl.idx[i] += (asked >> i) & 1;
++        }
++    }
++    if (nano_fl.calls % 500 == 0) {
++        fprintf(stderr, "qemu: flushes %u: all %u, idx0 %u idx1 %u idx2 %u idx3 %u other %u; pages %u\n",
++                nano_fl.calls, nano_fl.all, nano_fl.idx[0], nano_fl.idx[1], nano_fl.idx[2], nano_fl.idx[3],
++                nano_fl.calls - nano_fl.all - nano_fl.idx[0] - nano_fl.idx[1] - nano_fl.idx[2] - nano_fl.idx[3],
++                nano_fl.pages);
++    }
++}
++
++/*
++ * The iPod nano: a G4's tlbie (target/ppc/mmu_helper.c), with one CPU: the
++ * entries of the congruence classes in sets (64 of them, by the page
++ * number's low 6 bits) dropped from each TLB, the rest kept. A table's
++ * index is the page number's low bits and has 64 entries or more, so a
++ * class is every 64th entry from its number. Large pages (BATs on the G4)
++ * are not in a G4's TLB and tlbie leaves them. Only the translated MMU
++ * indexes (0 and 1, nano_seg's): real mode (2, 3) uses no page table.
++ * Their jump cache slots start again (generations, a count: some of the
++ * pages may be code); real mode's stay
++ */
++static inline bool tlb_entry_is_empty(const CPUTLBEntry *te);
++void tlb_flush_nano_sets(CPUState *cpu, uint64_t sets);
++void tlb_flush_nano_sets(CPUState *cpu, uint64_t sets)
++{
++    CPUTLB *tlb = &cpu->neg.tlb;
++
++    assert_cpu_is_self(cpu);
++    nano_fl_note(0, 1);
++    qemu_spin_lock(&tlb->c.lock);
++    for (int mmu_idx = 0; mmu_idx < NANO_SEG_IDX; mmu_idx++) {
++        CPUTLBDesc *d = &tlb->d[mmu_idx];
++        CPUTLBDescFast *f = &tlb->f[mmu_idx];
++        unsigned n = tlb_n_entries(f);
++
++        if (!(tlb->c.dirty & (1u << mmu_idx))) {
++            continue;   /* nothing in it since its last flush */
+         }
++        for (uint64_t m = sets; m; m &= m - 1) {
++            for (unsigned i = ctz64(m); i < n; i += 64) {
++                CPUTLBEntry *te = &f->table[i];
++
++                if (!tlb_entry_is_empty(te)) {
++                    memset(te, -1, sizeof(*te));
++                    d->n_used_entries--;
++                }
++            }
++        }
++        for (int v = 0; v < CPU_VTLB_SIZE; v++) {
++            CPUTLBEntry *te = &d->vtable[v];
++            uint64_t a;
++
++            if (tlb_entry_is_empty(te)) {
++                continue;
++            }
++            a = te->addr_read != -1 ? te->addr_read :
++                te->addr_write != -1 ? te->addr_write : te->addr_code;
++            if ((sets >> ((a >> TARGET_PAGE_BITS) & 63)) & 1) {
++                memset(te, -1, sizeof(*te));
++            }
++        }
+     }
++    qemu_spin_unlock(&tlb->c.lock);
++    nano_flush_jmp_cache_idx(cpu, (1u << NANO_SEG_IDX) - 1);
+ }
+ 
++/* te dropped if its page is in segment seg */
++static inline void nano_seg_drop(CPUTLBEntry *te, CPUTLBDesc *d, unsigned seg)
++{
++    uint64_t a;
++
++    if (tlb_entry_is_empty(te)) {
++        return;
++    }
++    a = te->addr_read != -1 ? te->addr_read :
++        te->addr_write != -1 ? te->addr_write : te->addr_code;
++    if (((a >> 28) & 15) == seg) {
++        memset(te, -1, sizeof(*te));
++        d->n_used_entries--;
++    }
++}
++
++/* the entries of mmu_idx's pages in the segments segs dropped (nano_seg) */
++void tlb_flush_nano_segs(CPUState *cpu, int mmu_idx, uint16_t segs);
++void tlb_flush_nano_segs(CPUState *cpu, int mmu_idx, uint16_t segs)
++{
++    CPUTLB *tlb = &cpu->neg.tlb;
++    CPUTLBDesc *d = &tlb->d[mmu_idx];
++    CPUTLBDescFast *f = &tlb->f[mmu_idx];
++    unsigned n = tlb_n_entries(f);
++
++    assert_cpu_is_self(cpu);
++    if (!segs) {
++        return;
++    }
++    if (!nano_seg_on || mmu_idx >= NANO_SEG_IDX) {
++        tlb_flush_by_mmuidx(cpu, 1u << mmu_idx);
++        return;
++    }
++    nano_fl_note(0, 2);
++    qemu_spin_lock(&tlb->c.lock);
++    for (int s = 0; s < 16; s++) {
++        struct nano_seglist *l = &nano_seg[mmu_idx][s];
++
++        if (!((segs >> s) & 1)) {
++            continue;
++        }
++        if (l->over) {
++            for (unsigned i = 0; i < n; i++) {
++                nano_seg_drop(&f->table[i], d, s);
++            }
++        } else {
++            for (unsigned j = 0; j < l->n; j++) {
++                if (l->slot[j] < n) {
++                    nano_seg_drop(&f->table[l->slot[j]], d, s);
++                }
++            }
++        }
++        l->n = 0;
++        l->over = false;
++        for (int v = 0; v < CPU_VTLB_SIZE; v++) {
++            nano_seg_drop(&d->vtable[v], d, s);
++        }
++    }
++    qemu_spin_unlock(&tlb->c.lock);
++    nano_flush_jmp_cache_segs(cpu, mmu_idx, segs);
++}
++
+ static void tlb_flush_by_mmuidx_async_work(CPUState *cpu, run_on_cpu_data data)
+ {
+     uint16_t asked = data.host_int;
+@@ -381,6 +656,7 @@
+     int64_t now = get_clock_realtime();
+ 
+     assert_cpu_is_self(cpu);
++    nano_fl_note(asked, 0);
+ 
+     tlb_debug("mmu_idx:0x%04" PRIx16 "\n", asked);
+ 
+@@ -398,7 +674,11 @@
+ 
+     qemu_spin_unlock(&cpu->neg.tlb.c.lock);
+ 
+-    tcg_flush_jmp_cache(cpu);
++    if (nano_tb_immu_idx && (asked & ALL_MMUIDX_BITS) != ALL_MMUIDX_BITS) {
++        nano_flush_jmp_cache_idx(cpu, asked);
++    } else {
++        tcg_flush_jmp_cache(cpu);
++    }
+ 
+     if (to_clean == ALL_MMUIDX_BITS) {
+         qatomic_set(&cpu->neg.tlb.c.full_flush_count,
+@@ -539,6 +819,7 @@
+                                              vaddr addr,
+                                              uint16_t idxmap)
+ {
++    nano_fl_note(0, 1);
+     int mmu_idx;
+ 
+     assert_cpu_is_self(cpu);
+@@ -924,6 +1205,63 @@
+ static inline void copy_tlb_helper_locked(CPUTLBEntry *d, const CPUTLBEntry *s)
+ {
+     *d = *s;
++}
++
++/*
++ * nano (the iPod): the display's dirty pages (DIRTY_MEMORY_VGA) are reset
++ * after each refresh, and QEMU then looked at every entry of every TLB
++ * table for ones that write to the reset range: tens of KB each refresh,
++ * which on the iPod (no L2 cache, 279 ns a miss) was 8% of its time with
++ * the Mac busy (nanocache, the iPod's caches modelled in NanoEmu). Now the
++ * slots given a page of the watched range (vga.c: the VRAM) are listed as
++ * they are filled, and a reset within that range looks at those only (and
++ * at the victim TLBs, as before). A list that overflows is rebuilt by the
++ * next such reset looking at all. One vCPU's (the Mac has one).
++ */
++static uintptr_t nano_watch_lo, nano_watch_hi;
++#define NANO_WATCH_MAX 2048
++static struct { uint16_t idx; uint16_t pad; uint32_t i; } nano_watch[NANO_WATCH_MAX];
++static unsigned nano_watch_n;
++static bool nano_watch_full;
++
++void nano_tlb_watch(void *host, size_t size);
++void nano_tlb_watch(void *host, size_t size)
++{
++    nano_watch_lo = (uintptr_t)host;
++    nano_watch_hi = nano_watch_lo + size;
++}
++
++static inline bool nano_watched(uintptr_t host)
++{
++    return host - nano_watch_lo < nano_watch_hi - nano_watch_lo;
++}
++
++static void nano_watch_add(int mmu_idx, unsigned i)
++{
++    if (nano_watch_full) {
++        return;
++    }
++    if (nano_watch_n == NANO_WATCH_MAX) {
++        nano_watch_full = true;
++        return;
++    }
++    nano_watch[nano_watch_n].idx = mmu_idx;
++    nano_watch[nano_watch_n].i = i;
++    nano_watch_n++;
++}
++
++/* slot i of mmu_idx's table, just filled with e: listed if it writes to
++ * the watched range (the VRAM) */
++static inline void nano_watch_slot(CPUState *cpu, int mmu_idx, unsigned i,
++                                   const CPUTLBEntry *e)
++{
++    uintptr_t w = e->addr_write;
++
++    if (cpu->cpu_index == 0 && nano_watch_hi &&
++        !(w & (TLB_INVALID_MASK | TLB_MMIO | TLB_DISCARD_WRITE)) &&
++        nano_watched((w & TARGET_PAGE_MASK) + e->addend)) {
++        nano_watch_add(mmu_idx, i);
++    }
+ }
+ 
+ /* This is a cross vCPU call (i.e. another vCPU resetting the flags of
+@@ -934,15 +1272,37 @@
+ void tlb_reset_dirty(CPUState *cpu, ram_addr_t start1, ram_addr_t length)
+ {
+     int mmu_idx;
++    bool watch = cpu->cpu_index == 0 && nano_watch_hi && length &&
++                 nano_watched(start1) && nano_watched(start1 + length - 1);
++    bool listed = watch && !nano_watch_full;
+ 
+     qemu_spin_lock(&cpu->neg.tlb.c.lock);
++    if (listed) {
++        for (unsigned k = 0; k < nano_watch_n; k++) {
++            CPUTLBDescFast *f = &cpu->neg.tlb.f[nano_watch[k].idx];
++
++            if (nano_watch[k].i < tlb_n_entries(f)) {
++                tlb_reset_dirty_range_locked(&f->table[nano_watch[k].i],
++                                             start1, length);
++            }
++        }
++    } else if (watch) {
++        nano_watch_n = 0;       /* rebuilt below: the slots that write there now */
++        nano_watch_full = false;
++    }
+     for (mmu_idx = 0; mmu_idx < NB_MMU_MODES; mmu_idx++) {
+         unsigned int i;
+         unsigned int n = tlb_n_entries(&cpu->neg.tlb.f[mmu_idx]);
+ 
+-        for (i = 0; i < n; i++) {
+-            tlb_reset_dirty_range_locked(&cpu->neg.tlb.f[mmu_idx].table[i],
+-                                         start1, length);
++        for (i = 0; i < n && !listed; i++) {
++            CPUTLBEntry *e = &cpu->neg.tlb.f[mmu_idx].table[i];
++            uintptr_t w = e->addr_write;
++
++            if (watch && !(w & (TLB_INVALID_MASK | TLB_MMIO | TLB_DISCARD_WRITE)) &&
++                nano_watched((w & TARGET_PAGE_MASK) + e->addend)) {
++                nano_watch_add(mmu_idx, i);
++            }
++            tlb_reset_dirty_range_locked(e, start1, length);
+         }
+ 
+         for (i = 0; i < CPU_VTLB_SIZE; i++) {
+@@ -1194,6 +1554,10 @@
+ 
+     copy_tlb_helper_locked(te, &tn);
+     tlb_n_used_entries_inc(cpu, mmu_idx);
++    if (cpu->cpu_index == 0 && nano_watch_hi && is_ram && nano_watched(addend)) {
++        nano_watch_add(mmu_idx, index);     /* a page of the VRAM (nano_tlb_watch) */
++    }
++    nano_seg_add(mmu_idx, addr_page, index);    /* its segment's list (nano_seg) */
+     qemu_spin_unlock(&tlb->c.lock);
+ }
+ 
+@@ -1312,6 +1676,8 @@
+             copy_tlb_helper_locked(&tmptlb, tlb);
+             copy_tlb_helper_locked(tlb, vtlb);
+             copy_tlb_helper_locked(vtlb, &tmptlb);
++            nano_watch_slot(cpu, mmu_idx, index, tlb);  /* back from the victim TLB */
++            nano_seg_add(mmu_idx, page, index);
+             qemu_spin_unlock(&cpu->neg.tlb.c.lock);
+ 
+             CPUTLBEntryFull *f1 = &cpu->neg.tlb.d[mmu_idx].fulltlb[index];
+--- a/accel/tcg/translate-all.c
++++ b/accel/tcg/translate-all.c
+@@ -51,6 +51,7 @@
+ #include "qemu/qemu-print.h"
+ #include "qemu/main-loop.h"
+ #include "qemu/cacheinfo.h"
++#include "qemu/cacheflush.h"
+ #include "qemu/timer.h"
+ #include "exec/log.h"
+ #include "sysemu/cpus.h"
+@@ -284,6 +285,326 @@
+ }
+ 
+ /* Called with mmap_lock held for user mode emulation.  */
++/* the iPod nano: blocks translated and their guest instructions (gstat) */
++unsigned nano_tb_gen, nano_tb_gen_insns;
++
++/*
++ * The iPod nano: a saved translation cache. Translating the Mac's code is
++ * most of what a first use costs on the iPod, and the same code is
++ * translated the same way every time the same saved Mac starts. So a run
++ * in the emulator (the same QEMU binary, the same saved Mac) writes its
++ * translated blocks out at the end of its warm-up (NANO_TBEXPORT: through
++ * nanokern's /proc/nanokern/export to the emulator's computer), and the
++ * iPod's QEMU maps that file where its code buffer begins (NANO_TBCACHE:
++ * read from the flash only as it is used) and, instead of translating a
++ * block, takes the saved one if the guest's bytes it came from are still
++ * the same (a checksum of them in the index). The file's header names the
++ * binary (function addresses), the buffer's and the CPU state's addresses
++ * and the TB size: anything else and it is not used. A full flush of the
++ * cache turns it off.
++ */
++#define NTBC_MAGIC 0x4e544243u     /* "NTBC" */
++#define NTBC_VERSION 1
++#define NTBC_HDR 4096
++struct ntbc_hdr {
++    uint32_t magic, version, tb_size, entries;
++    uint64_t fn1, fn2, buf, after_prologue, env;
++    uint64_t code_len, index_off;
++    uint32_t slots, pad;
++};
++struct ntbc_ent {               /* tb_off ~0: an empty slot */
++    uint32_t phys_pc, pc, flags, cflags, tb_off, sum;
++};
++extern void *nano_region_start(void);
++extern void *nano_region_after_prologue(void);
++void nano_tbc_flushed(void);
++void nano_tbc_export(void);
++
++static struct {
++    int on, tried;
++    uint8_t *buf;
++    const struct ntbc_ent *idx;
++    uint32_t slots;
++    uint8_t *done;              /* a slot taken or refused */
++    unsigned hits, refused;
++} ntbc;
++
++static uint32_t ntbc_slot(uint32_t phys_pc, uint32_t pc, uint32_t flags, uint32_t cflags)
++{
++    uint32_t h = phys_pc * 0x9e3779b1u ^ pc * 0x85ebca6bu ^ flags * 0xc2b2ae35u ^ cflags;
++
++    h ^= h >> 15;
++    h *= 0x2c1b3c6du;
++    return h ^ (h >> 12);
++}
++
++/* FNV-1a over the guest's bytes of a block (its pages as they are now) */
++static uint32_t ntbc_sum(tb_page_addr_t p0, tb_page_addr_t p1, vaddr pc, uint32_t len)
++{
++    uint8_t b[256];
++    uint32_t h = 0x811c9dc5u, off = pc & ~TARGET_PAGE_MASK, done = 0;
++
++    while (done < len) {
++        uint32_t at = off + done, n = MIN(len - done, (uint32_t)sizeof(b));
++        tb_page_addr_t pa;
++
++        if (at < TARGET_PAGE_SIZE) {
++            n = MIN(n, TARGET_PAGE_SIZE - at);
++            pa = p0 + at;
++        } else {
++            if (p1 == -1) {
++                return 0;
++            }
++            pa = p1 + (at - TARGET_PAGE_SIZE);
++        }
++        cpu_physical_memory_read(pa, b, n);
++        for (uint32_t i = 0; i < n; i++) {
++            h = (h ^ b[i]) * 0x01000193u;
++        }
++        done += n;
++    }
++    return h;
++}
++
++void nano_tbc_flushed(void)
++{
++    if (ntbc.on) {
++        fprintf(stderr, "qemu: saved translations off (a flush), %u used, %u refused\n",
++                ntbc.hits, ntbc.refused);
++    }
++    ntbc.on = 0;
++}
++
++static void ntbc_load(CPUArchState *env)
++{
++    const char *path = getenv("NANO_TBCACHE");
++    struct ntbc_hdr h;
++    uint8_t *start = nano_region_start(), *ap = nano_region_after_prologue();
++    size_t code_map, idx_len;
++    void *m;
++    int fd;
++
++    ntbc.tried = 1;
++    if (!path || !*path) {
++        return;
++    }
++    fd = open(path, O_RDONLY);
++    if (fd < 0) {
++        fprintf(stderr, "qemu: no saved translations at %s\n", path);
++        return;
++    }
++    if (pread(fd, &h, sizeof(h), 0) != sizeof(h) || h.magic != NTBC_MAGIC ||
++        h.version != NTBC_VERSION || h.tb_size != sizeof(TranslationBlock) ||
++        h.fn1 != (uintptr_t)tb_gen_code || h.fn2 != (uintptr_t)tcg_tb_insert ||
++        h.buf != (uintptr_t)start || h.after_prologue != (uintptr_t)ap ||
++        h.env != (uintptr_t)env || tcg_ctx->code_gen_ptr != (void *)ap ||
++        h.code_len < (size_t)(ap - start) ||
++        start + ROUND_UP(h.code_len, qemu_real_host_page_size()) >= (uint8_t *)tcg_ctx->code_gen_highwater ||
++        !h.slots || (h.slots & (h.slots - 1))) {
++        fprintf(stderr, "qemu: saved translations not for this QEMU or this Mac, not used\n");
++        close(fd);
++        return;
++    }
++    /* the prologue as this QEMU made it, byte for byte */
++    {
++        size_t n = ap - start;
++        uint8_t *p = g_malloc(n);
++
++        if (pread(fd, p, n, NTBC_HDR) != (ssize_t)n || memcmp(p, start, n)) {
++            fprintf(stderr, "qemu: saved translations: another prologue, not used\n");
++            g_free(p);
++            close(fd);
++            return;
++        }
++        g_free(p);
++    }
++    code_map = ROUND_UP(h.code_len, qemu_real_host_page_size());
++    m = mmap(start, code_map, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_FIXED, fd, NTBC_HDR);
++    if (m != start) {
++        fprintf(stderr, "qemu: saved translations: mmap failed, the buffer lost\n");
++        abort();        /* the code buffer's mapping is gone: no way on */
++    }
++    idx_len = (size_t)h.slots * sizeof(struct ntbc_ent);
++    m = mmap(NULL, idx_len, PROT_READ, MAP_PRIVATE, fd, h.index_off);
++    close(fd);
++    if (m == MAP_FAILED) {
++        /* the code is mapped but unindexed: as good as fresh, carry on */
++        fprintf(stderr, "qemu: saved translations: no index\n");
++        qatomic_set(&tcg_ctx->code_gen_ptr, start + code_map);
++        return;
++    }
++    flush_idcache_range((uintptr_t)tcg_splitwx_to_rx(start), (uintptr_t)start, code_map);
++    qatomic_set(&tcg_ctx->code_gen_ptr, start + code_map);
++    ntbc.buf = start;
++    ntbc.idx = m;
++    ntbc.slots = h.slots;
++    ntbc.done = g_malloc0(h.slots / 8 + 1);
++    ntbc.on = 1;
++    fprintf(stderr, "qemu: saved translations: %u blocks, %zu KB of code\n", h.entries, code_map / 1024);
++}
++
++/* a saved block for this pc, its guest bytes unchanged, linked as tb_gen_code would */
++static TranslationBlock *ntbc_find(CPUArchState *env, vaddr pc, uint64_t cs_base,
++                                   uint32_t flags, uint32_t cflags, tb_page_addr_t phys_pc)
++{
++    uint32_t s, mask;
++
++    if (!ntbc.tried) {
++        ntbc_load(env);
++    }
++    if (!ntbc.on || cs_base || phys_pc == -1 || phys_pc > UINT32_MAX) {
++        return NULL;
++    }
++    mask = ntbc.slots - 1;      /* after the load: the first call loads it */
++    for (s = ntbc_slot(phys_pc, pc, flags, cflags) & mask;; s = (s + 1) & mask) {
++        const struct ntbc_ent *e = &ntbc.idx[s];
++        TranslationBlock *tb, *existing;
++        tb_page_addr_t p1;
++
++        if (e->tb_off == UINT32_MAX) {
++            return NULL;
++        }
++        if (e->phys_pc != phys_pc || e->pc != pc || e->flags != flags || e->cflags != cflags) {
++            continue;
++        }
++        if (ntbc.done[s / 8] & (1 << (s % 8))) {
++            return NULL;
++        }
++        ntbc.done[s / 8] |= 1 << (s % 8);
++        tb = (TranslationBlock *)(ntbc.buf + e->tb_off);
++        p1 = tb_page_addr1(tb);
++        if (tb->pc != pc || tb->flags != flags || tb->cflags != cflags || tb->cs_base ||
++            tb_page_addr0(tb) != phys_pc ||
++            (p1 != -1 && get_page_addr_code(env, (pc & TARGET_PAGE_MASK) + TARGET_PAGE_SIZE) != p1) ||
++            ntbc_sum(phys_pc, p1, pc, tb->size) != e->sum) {
++            ntbc.refused++;
++            return NULL;
++        }
++        tb_lock_page0(phys_pc);
++        if (p1 != -1) {
++            tb_lock_page1(phys_pc, p1);
++        }
++        qemu_spin_init(&tb->jmp_lock);
++        tb->jmp_list_head = (uintptr_t)NULL;
++        tb->jmp_list_next[0] = (uintptr_t)NULL;
++        tb->jmp_list_next[1] = (uintptr_t)NULL;
++        tb->jmp_dest[0] = (uintptr_t)NULL;
++        tb->jmp_dest[1] = (uintptr_t)NULL;
++        if (tb->jmp_reset_offset[0] != TB_JMP_OFFSET_INVALID) {
++            tb_reset_jump(tb, 0);
++        }
++        if (tb->jmp_reset_offset[1] != TB_JMP_OFFSET_INVALID) {
++            tb_reset_jump(tb, 1);
++        }
++        tcg_tb_insert(tb);
++        existing = tb_link_page(tb);
++        assert_no_pages_locked();
++        ntbc.hits++;
++        return existing;
++    }
++}
++
++/* ---- writing one out (the emulator) ---- */
++static void ntbc_collect(void *p, uint32_t hash, void *userp)
++{
++    TranslationBlock *tb = p;
++    GPtrArray *a = userp;
++    uint8_t *start = nano_region_start();
++
++    if ((uint8_t *)tb > start && (uint8_t *)tb < (uint8_t *)tcg_ctx->code_gen_ptr &&
++        !(tb->cflags & CF_INVALID) && !tb->cs_base && tb_page_addr0(tb) != -1 &&
++        tb_page_addr0(tb) <= UINT32_MAX) {
++        g_ptr_array_add(a, tb);
++    }
++}
++
++static bool ntbc_put(int fd, const void *p, size_t n)
++{
++    const uint8_t *b = p;
++
++    while (n) {
++        ssize_t r = write(fd, b, MIN(n, (size_t)65536));
++
++        if (r <= 0) {
++            return false;
++        }
++        b += r;
++        n -= r;
++    }
++    return true;
++}
++
++static void ntbc_export_work(CPUState *cpu, run_on_cpu_data data)
++{
++    uint8_t *start = nano_region_start();
++    GPtrArray *a = g_ptr_array_new();
++    struct ntbc_hdr h = { 0 };
++    struct ntbc_ent *idx;
++    uint8_t pad[NTBC_HDR] = { 0 };
++    uint32_t slots = 1;
++    int fd;
++
++    qht_iter(&tb_ctx.htable, ntbc_collect, a);
++    while (slots < a->len + a->len / 2 + 1) {
++        slots <<= 1;
++    }
++    idx = g_malloc(slots * sizeof(*idx));
++    memset(idx, 0xff, slots * sizeof(*idx));
++    for (guint i = 0; i < a->len; i++) {
++        TranslationBlock *tb = g_ptr_array_index(a, i);
++        uint32_t s = ntbc_slot(tb_page_addr0(tb), tb->pc, tb->flags, tb->cflags) & (slots - 1);
++
++        while (idx[s].tb_off != UINT32_MAX) {
++            s = (s + 1) & (slots - 1);
++        }
++        idx[s].phys_pc = tb_page_addr0(tb);
++        idx[s].pc = tb->pc;
++        idx[s].flags = tb->flags;
++        idx[s].cflags = tb->cflags;
++        idx[s].tb_off = (uint8_t *)tb - start;
++        idx[s].sum = ntbc_sum(tb_page_addr0(tb), tb_page_addr1(tb), tb->pc, tb->size);
++    }
++    h.magic = NTBC_MAGIC;
++    h.version = NTBC_VERSION;
++    h.tb_size = sizeof(TranslationBlock);
++    h.entries = a->len;
++    h.fn1 = (uintptr_t)tb_gen_code;
++    h.fn2 = (uintptr_t)tcg_tb_insert;
++    h.buf = (uintptr_t)start;
++    h.after_prologue = (uintptr_t)nano_region_after_prologue();
++    h.env = (uintptr_t)cpu_env(cpu);
++    h.code_len = (uint8_t *)tcg_ctx->code_gen_ptr - start;
++    h.index_off = NTBC_HDR + ROUND_UP(h.code_len, NTBC_HDR);
++    h.slots = slots;
++    memcpy(pad, &h, sizeof(h));
++    fd = open("/proc/nanokern/export", O_WRONLY);
++    if (fd < 0 || !ntbc_put(fd, pad, NTBC_HDR) || !ntbc_put(fd, start, h.code_len)) {
++        fprintf(stderr, "qemu: writing the translations out failed\n");
++    } else {
++        memset(pad, 0, sizeof(pad));
++        if (!ntbc_put(fd, pad, ROUND_UP(h.code_len, NTBC_HDR) - h.code_len) ||
++            !ntbc_put(fd, idx, slots * sizeof(*idx))) {
++            fprintf(stderr, "qemu: writing the translations out failed\n");
++        } else {
++            fprintf(stderr, "qemu: translations written out: %u blocks, %" PRIu64 " KB of code, %u slots\n",
++                    a->len, h.code_len / 1024, slots);
++        }
++    }
++    if (fd >= 0) {
++        close(fd);
++    }
++    g_free(idx);
++    g_ptr_array_free(a, true);
++}
++
++/* the display at the end of the warm-up (NANO_TBEXPORT set) */
++void nano_tbc_export(void)
++{
++    if (first_cpu) {
++        async_safe_run_on_cpu(first_cpu, ntbc_export_work, RUN_ON_CPU_NULL);
++    }
++}
++
+ TranslationBlock *tb_gen_code(CPUState *cpu,
+                               vaddr pc, uint64_t cs_base,
+                               uint32_t flags, int cflags)
+@@ -300,6 +621,14 @@
+     qemu_thread_jit_write();
+ 
+     phys_pc = get_page_addr_code_hostp(env, pc, &host_pc);
++
++    /* the iPod nano: a saved block instead of a new one */
++    if (phys_pc != -1) {
++        tb = ntbc_find(env, pc, cs_base, flags, cflags, phys_pc);
++        if (tb) {
++            return tb;
++        }
++    }
+ 
+     if (phys_pc == -1) {
+         /* Generate a one-shot TB with 1 insn in it */
+@@ -560,6 +889,8 @@
+         tcg_tb_remove(tb);
+         return existing_tb;
+     }
++    nano_tb_gen++;
++    nano_tb_gen_insns += tb->icount;
+     return tb;
+ }
+ 
+@@ -659,7 +990,7 @@
+         return;
+     }
+ 
+-    for (int i = 0; i < TB_JMP_CACHE_SIZE; i++) {
+-        qatomic_set(&jc->array[i].tb, NULL);
+-    }
++    /* the iPod nano: every index's slots dead by their generation
++     * (tb-jmp-cache.h), instead of a write to each of 130 KB */
++    nano_flush_jmp_cache_idx(cpu, 0xffff);
+ }
+--- a/include/tcg/tcg.h
++++ b/include/tcg/tcg.h
+@@ -530,6 +530,13 @@
+     GHashTable *const_table[TCG_TYPE_COUNT];
+     TCGTempSet free_temps[TCG_TYPE_COUNT];
+     TCGTemp temps[TCG_MAX_TEMPS]; /* globals first, temps after */
++    /*
++     * The iPod nano: liveness_pass_1's globals that may not be known to be
++     * in memory (TS_MEM) since the last sync of all of them (tcg.c)
++     */
++    uint16_t nano_gdirty[TCG_MAX_TEMPS];
++    uint8_t nano_isdirty[TCG_MAX_TEMPS];
++    int nano_ngdirty;
+ 
+     QTAILQ_HEAD(, TCGOp) ops, free_ops;
+     QSIMPLEQ_HEAD(, TCGLabel) labels;
+--- a/tcg/tcg.c
++++ b/tcg/tcg.c
+@@ -3396,14 +3396,42 @@
+ {
+     *la_temp_pref(ts)
+         = (ts->state == TS_DEAD ? 0 : tcg_target_available_regs[ts->type]);
++}
++
++/*
++ * The iPod nano: liveness_pass_1 syncs every global at each guest memory
++ * access and branch (la_global_sync), about 70 of them for PowerPC, while
++ * only the globals an op made dead since the last sync of all can lack
++ * TS_MEM: those are listed (la_mark_global), and a sync visits only them.
++ * The result is the same; the pass took 15% of QEMU's time on the iPod
++ * while Mac OS X ran new code.
++ */
++static inline void la_mark_global(TCGContext *s, TCGTemp *ts)
++{
++    size_t i = ts - s->temps;
++
++    if (i < (size_t)s->nb_globals && !s->nano_isdirty[i]) {
++        s->nano_isdirty[i] = 1;
++        s->nano_gdirty[s->nano_ngdirty++] = i;
++    }
+ }
+ 
++/* every global now has TS_MEM: the list is empty */
++static inline void la_globals_clean(TCGContext *s)
++{
++    for (int k = 0; k < s->nano_ngdirty; k++) {
++        s->nano_isdirty[s->nano_gdirty[k]] = 0;
++    }
++    s->nano_ngdirty = 0;
++}
++
+ /* liveness analysis: end of function: all temps are dead, and globals
+    should be in memory. */
+ static void la_func_end(TCGContext *s, int ng, int nt)
+ {
+     int i;
+ 
++    la_globals_clean(s);
+     for (i = 0; i < ng; ++i) {
+         s->temps[i].state = TS_DEAD | TS_MEM;
+         la_reset_pref(&s->temps[i]);
+@@ -3420,6 +3448,7 @@
+ {
+     int i;
+ 
++    la_globals_clean(s);
+     for (i = 0; i < nt; ++i) {
+         TCGTemp *ts = &s->temps[i];
+         int state;
+@@ -3445,16 +3474,18 @@
+ /* liveness analysis: sync globals back to memory.  */
+ static void la_global_sync(TCGContext *s, int ng)
+ {
+-    int i;
+-
+-    for (i = 0; i < ng; ++i) {
++    /* only the listed globals can lack TS_MEM (la_mark_global) */
++    for (int k = 0; k < s->nano_ngdirty; k++) {
++        int i = s->nano_gdirty[k];
+         int state = s->temps[i].state;
+         s->temps[i].state = state | TS_MEM;
+         if (state == TS_DEAD) {
+             /* If the global was previously dead, reset prefs.  */
+             la_reset_pref(&s->temps[i]);
+         }
++        s->nano_isdirty[i] = 0;
+     }
++    s->nano_ngdirty = 0;
+ }
+ 
+ /*
+@@ -3493,6 +3524,7 @@
+ {
+     int i;
+ 
++    la_globals_clean(s);
+     for (i = 0; i < ng; i++) {
+         s->temps[i].state = TS_DEAD | TS_MEM;
+         la_reset_pref(&s->temps[i]);
+@@ -3650,6 +3682,7 @@
+                         arg_life |= SYNC_ARG << i;
+                     }
+                     ts->state = TS_DEAD;
++                    la_mark_global(s, ts);
+                     la_reset_pref(ts);
+                 }
+ 
+@@ -3737,6 +3770,7 @@
+             /* mark the temporary as dead */
+             ts = arg_temp(op->args[0]);
+             ts->state = TS_DEAD;
++            la_mark_global(s, ts);
+             la_reset_pref(ts);
+             break;
+ 
+@@ -3857,6 +3891,7 @@
+                     arg_life |= SYNC_ARG << i;
+                 }
+                 ts->state = TS_DEAD;
++                la_mark_global(s, ts);
+                 la_reset_pref(ts);
+             }
+ 
+--- a/tcg/region.c
++++ b/tcg/region.c
+@@ -420,8 +420,36 @@
+     qemu_mutex_unlock(&region.lock);
+ 
+     tcg_region_tree_reset_all();
++
++    /*
++     * The iPod nano (nanokern, 64 MB): the old code is garbage now. Its
++     * pages go back, the compressed ones too, and the buffer fills again
++     * from pages of zeros, instead of each old page coming back from the
++     * pool only to be written over.
++     */
++    {
++        uintptr_t pg = qemu_real_host_page_size();
++        uintptr_t s = ROUND_UP((uintptr_t)region.after_prologue, pg);
++        uintptr_t e = (uintptr_t)region.start_aligned + region.total_size;
++
++        if (e > s) {
++            qemu_madvise((void *)s, e - s, QEMU_MADV_DONTNEED);
++        }
++    }
+ }
+ 
++/* the iPod nano: the code buffer's start and where TBs begin (translate-all.c) */
++void *nano_region_start(void);
++void *nano_region_after_prologue(void);
++void *nano_region_start(void)
++{
++    return region.start_aligned;
++}
++void *nano_region_after_prologue(void)
++{
++    return region.after_prologue;
++}
++
+ static size_t tcg_n_regions(size_t tb_size, unsigned max_cpus)
+ {
+ #ifdef CONFIG_USER_ONLY
+--- a/accel/tcg/tb-jmp-cache.h
++++ b/accel/tcg/tb-jmp-cache.h
+@@ -28,6 +28,60 @@
+         TranslationBlock *tb;
+         vaddr pc;
+     } array[TB_JMP_CACHE_SIZE];
++    /*
++     * the iPod nano: each entry's MMU index (cputlb.c's nano_tb_immu_idx)
++     * and that index's generation as it went in (nano_jc_tag), so a flush
++     * of some indexes is a count (nano_jc_gen), not a write to each slot
++     */
++    uint32_t nano_tag[TB_JMP_CACHE_SIZE];
++    /*
++     * the iPod nano: helper_lookup_tb_ptr's own short way (cpu-exec.c): for
++     * each slot, the guest pc and flags of a block found through it, the
++     * block's host code and its MMU index, so that the next lookup of the
++     * same pc needs neither the block nor the CPU state it was made for.
++     * Cleared wherever the jump cache is (a pc of ~0: none)
++     */
++    struct { uint32_t pc, flags; const void *host; uint32_t tag; } nano_fast[TB_JMP_CACHE_SIZE];
+ } CPUJumpCache;
+ 
++/*
++ * the iPod nano: a generation for each MMU index and 256 MB segment of the
++ * pc (index 15: blocks whose index is not known, or that run on into
++ * another segment, flushed with any). The flushes at each of the Mac's
++ * process switches cleared every slot of the jump caches, 130 KB, which on
++ * the iPod (no L2 cache, 279 ns a miss) was a few % of its time
++ * (nanocache); now a flush gives the flushed index's segments new
++ * generations, and a slot is live only while its tag's generation is its
++ * index's and pc's segment's (cputlb.c: nano_flush_jmp_cache_idx, _segs).
++ * A G4's translation depends on the segment's register only, so the
++ * kernel's own code stays found across the Mac's process switches
++ */
++extern uint32_t nano_jc_gen[16][16];
++
++static inline uint32_t nano_jc_tag(unsigned idx, vaddr pc, unsigned size)
++{
++    if (idx > 15 || ((pc ^ (pc + (size ? size - 1 : 0))) >> 28) & 15) {
++        idx = 15;
++    }
++    return nano_jc_gen[idx][(pc >> 28) & 15] << 4 | idx;
++}
++
++static inline bool nano_jc_live(uint32_t tag, vaddr pc)
++{
++    return (tag >> 4) == nano_jc_gen[tag & 15][(pc >> 28) & 15];
++}
++
++/* the slots of the MMU indexes in idxmap dead (0xffff: all) */
++void nano_flush_jmp_cache_idx(CPUState *cpu, uint16_t idxmap);
++/* the slots of mmu_idx's pcs in the segments segs dead */
++void nano_flush_jmp_cache_segs(CPUState *cpu, int mmu_idx, uint16_t segs);
++
++static inline void nano_fast_clear(CPUJumpCache *jc, unsigned i)
++{
++    jc->nano_fast[i].pc = ~0u;
++}
++
++/* cputlb.c: a block's instruction MMU index, when the target says */
++extern int (*nano_tb_immu_idx)(const TranslationBlock *tb);
++
+ #endif /* ACCEL_TCG_TB_JMP_CACHE_H */
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -262,6 +262,7 @@
+ 
+     tb = qatomic_read(&jc->array[hash].tb);
+     if (likely(tb &&
++               nano_jc_live(jc->nano_tag[hash], pc) &&
+                jc->array[hash].pc == pc &&
+                tb->cs_base == cs_base &&
+                tb->flags == flags &&
+@@ -275,6 +276,7 @@
+     }
+ 
+     jc->array[hash].pc = pc;
++    jc->nano_tag[hash] = nano_jc_tag(nano_tb_immu_idx ? nano_tb_immu_idx(tb) : 15, pc, tb->size);
+     qatomic_set(&jc->array[hash].tb, tb);
+ 
+ hit:
+@@ -405,6 +407,26 @@
+     vaddr pc;
+     uint64_t cs_base;
+     uint32_t flags, cflags;
++
++#ifdef TARGET_PPC
++    /*
++     * The iPod nano: every return and every call to another page of the
++     * Mac's code comes here (about 8% of QEMU's time). The same pc with the
++     * same flags as last time in its slot, no breakpoints: that block's code
++     * again, without the CPU state, the block itself or the cflags
++     */
++    {
++        CPUJumpCache *jc = cpu->tb_jmp_cache;
++        uint32_t p = env->nip;
++        unsigned h = tb_jmp_cache_hash_func(p);
++
++        if (likely(jc->nano_fast[h].pc == p && jc->nano_fast[h].flags == env->hflags &&
++                   nano_jc_live(jc->nano_fast[h].tag, p) && QTAILQ_EMPTY(&cpu->breakpoints))) {
++            cpu->neg.can_do_io = true;
++            return jc->nano_fast[h].host;
++        }
++    }
++#endif
+ 
+     /*
+      * By definition we've just finished a TB, so I/O is OK.
+@@ -430,6 +452,18 @@
+         log_cpu_exec(pc, cpu, tb);
+     }
+ 
++#ifdef TARGET_PPC
++    /* the short way next time (the block found for the CPU's own cflags) */
++    if (!(tb_cflags(tb) & CF_PCREL) && cflags == curr_cflags(cpu) && pc <= UINT32_MAX) {
++        CPUJumpCache *jc = cpu->tb_jmp_cache;
++        unsigned h = tb_jmp_cache_hash_func(pc);
++
++        jc->nano_fast[h].flags = flags;
++        jc->nano_fast[h].host = tb->tc.ptr;
++        jc->nano_fast[h].tag = nano_jc_tag(nano_tb_immu_idx ? nano_tb_immu_idx(tb) : 15, pc, tb->size);
++        jc->nano_fast[h].pc = (uint32_t)pc;
++    }
++#endif
+     return tb->tc.ptr;
+ }
+ 
+@@ -1008,6 +1042,7 @@
+                 h = tb_jmp_cache_hash_func(pc);
+                 jc = cpu->tb_jmp_cache;
+                 jc->array[h].pc = pc;
++                jc->nano_tag[h] = nano_jc_tag(nano_tb_immu_idx ? nano_tb_immu_idx(tb) : 15, pc, tb->size);
+                 qatomic_set(&jc->array[h].tb, tb);
+             }
+ 
+@@ -1091,6 +1126,9 @@
+     }
+ 
+     cpu->tb_jmp_cache = g_new0(CPUJumpCache, 1);
++    for (int i = 0; i < TB_JMP_CACHE_SIZE; i++) {
++        nano_fast_clear(cpu->tb_jmp_cache, i);
++    }
+     tlb_init(cpu);
+ #ifndef CONFIG_USER_ONLY
+     tcg_iommu_init_notifier_list(cpu);
+--- a/tcg/arm/tcg-target.c.inc
++++ b/tcg/arm/tcg-target.c.inc
+@@ -1627,8 +1627,231 @@
+     default:
+         g_assert_not_reached();
+     }
++}
++
++/*
++ * The iPod nano: a guest memory access as a call to a small routine shared
++ * by every access of its kind (size, sign, alignment, MMU index) instead
++ * of the TLB lookup and the slow-path call written out at each one (about
++ * 19 instructions, 76 bytes, for each guest load or store). The Mac's
++ * code, translated, then takes about half the space: twice as much of it
++ * fits in the translation cache, and in the iPod's 64 MB.
++ *
++ * Calling convention (qemu_ld/st are call-clobbering ops already): the
++ * guest address in r2, a load's result in r0 (r1 for 64 bits), a store's
++ * data in r0 (r1); the routine uses r0-r3, r12 and lr. Only for 32-bit
++ * guests with 4 KB pages (QEMU-ppc); the routines live in an area after
++ * the prologue that no flush resets, made the first time each is needed.
++ */
++#define NANO_THUNK_BYTES (64 * 1024)
++#define NANO_THUNK_SLOTS 1024
++static tcg_insn_unit *nano_thunk_ptr, *nano_thunk_end;
++static struct { uint32_t key; const tcg_insn_unit *fn; } nano_thunk_tab[NANO_THUNK_SLOTS];
++
++/* the ops' operands in r0-r2 (the constraints below): always a routine,
++ * or the helper called directly */
++static bool nano_thunk_ok(TCGContext *s)
++{
++    return tcg_use_softmmu && s->addr_type == TCG_TYPE_I32;
+ }
++
++/* the routine's TLB check: Z set when the entry at r1 (load) / r12 (store)
++ * holds the page of the address in r2, with no flags; r3 free */
++static void nano_thunk_check(TCGContext *s, TCGReg entry, TCGReg tmp, int cmp_off,
++                             unsigned a_mask, unsigned s_mask, tcg_insn_unit **to_slow, int *nslow)
++{
++    if (a_mask) {
++        tcg_out_dat_imm(s, COND_AL, ARITH_TST, 0, TCG_REG_R2, a_mask);
++        to_slow[(*nslow)++] = s->code_ptr;
++        tcg_out_b_imm(s, COND_NE, 0);
++    }
++    if (a_mask < s_mask) {
++        /* the last byte on the next page: bit 12 differs */
++        tcg_out_dat_imm(s, COND_AL, ARITH_ADD, TCG_REG_R3, TCG_REG_R2, s_mask - a_mask);
++        tcg_out_dat_reg(s, COND_AL, ARITH_EOR, TCG_REG_R3, TCG_REG_R3, TCG_REG_R2, SHIFT_IMM_LSL(0));
++        tcg_out_dat_imm(s, COND_AL, ARITH_TST, 0, TCG_REG_R3, encode_imm_nofail(0x1000));
++        to_slow[(*nslow)++] = s->code_ptr;
++        tcg_out_b_imm(s, COND_NE, 0);
++    }
++    /* comparator ror 12 == address lsr 12: same page, and the comparator's
++     * low 12 bits (the TLB's flags) zero */
++    tcg_out_ld32_12(s, COND_AL, tmp, entry, cmp_off);
++    tcg_out_dat_reg(s, COND_AL, ARITH_MOV, tmp, 0, tmp, SHIFT_IMM_ROR(12));
++    tcg_out_dat_reg(s, COND_AL, ARITH_CMP, 0, tmp, TCG_REG_R2, SHIFT_IMM_LSR(12));
++    to_slow[(*nslow)++] = s->code_ptr;
++    tcg_out_b_imm(s, COND_NE, 0);
++}
++
++static const tcg_insn_unit *nano_thunk_get(TCGContext *s, MemOpIdx oi, bool is_ld, TCGType type)
++{
++    uint32_t key = oi | (is_ld << 20) | ((type == TCG_TYPE_I64) << 21) | (1u << 22);
++    uint32_t h = (key * 0x9e3779b1u) >> 22;
++    MemOp opc = get_memop(oi);
++    TCGAtomAlign aa = atom_and_align_for_opc(s, opc, MO_ATOM_IFALIGN, false);
++    unsigned a_mask = (1 << aa.align) - 1, s_mask = (1 << (opc & MO_SIZE)) - 1;
++    int fast_off = tlb_mask_table_ofs(s, get_mmuidx(oi));
++    tcg_insn_unit *save, *to_slow[4];
++    const tcg_insn_unit *fn;
++    TCGLabelQemuLdst lb = { 0 };
++    int nslow = 0, i;
+ 
++    for (i = 0; i < NANO_THUNK_SLOTS; i++, h = (h + 1) % NANO_THUNK_SLOTS) {
++        if (nano_thunk_tab[h].key == key) {
++            return nano_thunk_tab[h].fn;
++        }
++        if (!nano_thunk_tab[h].key) {
++            break;
++        }
++    }
++    if (!nano_thunk_ptr || s->page_bits != 12 || !use_armv7_instructions ||
++        i == NANO_THUNK_SLOTS || nano_thunk_end - nano_thunk_ptr < 96 || a_mask > 0xff ||
++        (opc & MO_SIZE) > MO_64 || fast_off < -256) {
++        return NULL;
++    }
++
++    save = s->code_ptr;
++    s->code_ptr = nano_thunk_ptr;
++    fn = tcg_splitwx_to_rx(s->code_ptr);
++    if (is_ld) {
++        /* r0 = mask, r1 = table; r1 = the entry */
++        tcg_out_ldrd_8(s, COND_AL, TCG_REG_R0, TCG_AREG0, fast_off);
++        tcg_out_dat_reg(s, COND_AL, ARITH_AND, TCG_REG_R0, TCG_REG_R0, TCG_REG_R2,
++                        SHIFT_IMM_LSR(s->page_bits - CPU_TLB_ENTRY_BITS));
++        tcg_out_dat_reg(s, COND_AL, ARITH_ADD, TCG_REG_R1, TCG_REG_R1, TCG_REG_R0, SHIFT_IMM_LSL(0));
++        nano_thunk_check(s, TCG_REG_R1, TCG_REG_R0, offsetof(CPUTLBEntry, addr_read), a_mask, s_mask, to_slow, &nslow);
++        tcg_out_ld32_12(s, COND_AL, TCG_REG_R1, TCG_REG_R1, offsetof(CPUTLBEntry, addend));
++        switch (opc & MO_SSIZE) {
++        case MO_UB:
++            tcg_out_ld8_r(s, COND_AL, TCG_REG_R0, TCG_REG_R2, TCG_REG_R1);
++            break;
++        case MO_SB:
++            tcg_out_ld8s_r(s, COND_AL, TCG_REG_R0, TCG_REG_R2, TCG_REG_R1);
++            break;
++        case MO_UW:
++            tcg_out_ld16u_r(s, COND_AL, TCG_REG_R0, TCG_REG_R2, TCG_REG_R1);
++            break;
++        case MO_SW:
++            tcg_out_ld16s_r(s, COND_AL, TCG_REG_R0, TCG_REG_R2, TCG_REG_R1);
++            break;
++        case MO_UL:
++        case MO_SL:
++            tcg_out_ld32_r(s, COND_AL, TCG_REG_R0, TCG_REG_R2, TCG_REG_R1);
++            break;
++        case MO_UQ:
++            tcg_out_dat_reg(s, COND_AL, ARITH_ADD, TCG_REG_R3, TCG_REG_R2, TCG_REG_R1, SHIFT_IMM_LSL(0));
++            tcg_out_ld32_12(s, COND_AL, TCG_REG_R0, TCG_REG_R3, 0);
++            tcg_out_ld32_12(s, COND_AL, TCG_REG_R1, TCG_REG_R3, 4);
++            break;
++        default:
++            s->code_ptr = save;
++            return NULL;
++        }
++    } else {
++        /* r0 (r1) hold the data: r3 = mask, then r12 = table, the entry */
++        tcg_out_ld32_12(s, COND_AL, TCG_REG_R3, TCG_AREG0, fast_off);
++        tcg_out_dat_reg(s, COND_AL, ARITH_AND, TCG_REG_R3, TCG_REG_R3, TCG_REG_R2,
++                        SHIFT_IMM_LSR(s->page_bits - CPU_TLB_ENTRY_BITS));
++        tcg_out_ld32_12(s, COND_AL, TCG_REG_TMP, TCG_AREG0, fast_off + 4);
++        tcg_out_dat_reg(s, COND_AL, ARITH_ADD, TCG_REG_TMP, TCG_REG_TMP, TCG_REG_R3, SHIFT_IMM_LSL(0));
++        nano_thunk_check(s, TCG_REG_TMP, TCG_REG_R3, offsetof(CPUTLBEntry, addr_write), a_mask, s_mask, to_slow, &nslow);
++        tcg_out_ld32_12(s, COND_AL, TCG_REG_TMP, TCG_REG_TMP, offsetof(CPUTLBEntry, addend));
++        switch (opc & MO_SIZE) {
++        case MO_8:
++            tcg_out_st8_r(s, COND_AL, TCG_REG_R0, TCG_REG_R2, TCG_REG_TMP);
++            break;
++        case MO_16:
++            tcg_out_st16_r(s, COND_AL, TCG_REG_R0, TCG_REG_R2, TCG_REG_TMP);
++            break;
++        case MO_32:
++            tcg_out_st32_r(s, COND_AL, TCG_REG_R0, TCG_REG_R2, TCG_REG_TMP);
++            break;
++        case MO_64:
++            tcg_out_dat_reg(s, COND_AL, ARITH_ADD, TCG_REG_TMP, TCG_REG_R2, TCG_REG_TMP, SHIFT_IMM_LSL(0));
++            tcg_out_st32_12(s, COND_AL, TCG_REG_R0, TCG_REG_TMP, 0);
++            tcg_out_st32_12(s, COND_AL, TCG_REG_R1, TCG_REG_TMP, 4);
++            break;
++        default:
++            s->code_ptr = save;
++            return NULL;
++        }
++    }
++    tcg_out_b_reg(s, COND_AL, TCG_REG_R14);			/* bx lr */
++
++    /* the slow path: lr (the translated code's return) is the helper's
++     * retaddr, as after the inline path's BLNE. The operands the register
++     * allocator keeps (the address, a store's data) are saved around the
++     * helper call, which may change r0-r3; then 16 bytes for its stack
++     * arguments, the stack kept 8-aligned */
++    for (i = 0; i < nslow; i++) {
++        reloc_pc24(to_slow[i], tcg_splitwx_to_rx(s->code_ptr));
++    }
++    tcg_out_ldstm(s, COND_AL, INSN_STMDB, TCG_REG_CALL_STACK,
++                  is_ld ? (1 << TCG_REG_R2) | (1 << TCG_REG_R14)
++                        : (1 << TCG_REG_R0) | (1 << TCG_REG_R1) | (1 << TCG_REG_R2) | (1 << TCG_REG_R14));
++    tcg_out_dat_imm(s, COND_AL, ARITH_SUB, TCG_REG_CALL_STACK, TCG_REG_CALL_STACK, 16);
++    lb.is_ld = is_ld;
++    lb.oi = oi;
++    lb.type = type;
++    lb.addrlo_reg = TCG_REG_R2;
++    lb.addrhi_reg = -1;
++    lb.datalo_reg = TCG_REG_R0;
++    lb.datahi_reg = type == TCG_TYPE_I64 ? TCG_REG_R1 : -1;
++    if (is_ld) {
++        tcg_out_ld_helper_args(s, &lb, &ldst_helper_param);
++        tcg_out_call_int(s, qemu_ld_helpers[opc & MO_SIZE]);
++        tcg_out_ld_helper_ret(s, &lb, false, &ldst_helper_param);
++    } else {
++        tcg_out_st_helper_args(s, &lb, &ldst_helper_param);
++        tcg_out_call_int(s, qemu_st_helpers[opc & MO_SIZE]);
++    }
++    tcg_out_dat_imm(s, COND_AL, ARITH_ADD, TCG_REG_CALL_STACK, TCG_REG_CALL_STACK, 16);
++    tcg_out_ldstm(s, COND_AL, INSN_LDMIA, TCG_REG_CALL_STACK,
++                  is_ld ? (1 << TCG_REG_R2) | (1 << TCG_REG_PC)
++                        : (1 << TCG_REG_R0) | (1 << TCG_REG_R1) | (1 << TCG_REG_R2) | (1 << TCG_REG_PC));
++
++    flush_idcache_range((uintptr_t)fn, (uintptr_t)nano_thunk_ptr, tcg_ptr_byte_diff(s->code_ptr, nano_thunk_ptr));
++    nano_thunk_ptr = s->code_ptr;
++    s->code_ptr = save;
++    nano_thunk_tab[h].fn = fn;
++    nano_thunk_tab[h].key = key;
++    return fn;
++}
++
++/* no routine for this one (the area full): the helper called directly,
++ * with lr pointing into this access's code for the unwinder */
++static void nano_thunk_direct(TCGContext *s, MemOpIdx oi, bool is_ld, TCGType type)
++{
++    MemOp opc = get_memop(oi);
++    TCGLabelQemuLdst lb = { 0 };
++
++    /* r0-r3 kept (the operands the allocator keeps), 16 bytes of arguments */
++    tcg_out_ldstm(s, COND_AL, INSN_STMDB, TCG_REG_CALL_STACK, 0xf);
++    tcg_out_dat_imm(s, COND_AL, ARITH_SUB, TCG_REG_CALL_STACK, TCG_REG_CALL_STACK, 16);
++    tcg_out_dat_reg(s, COND_AL, ARITH_MOV, TCG_REG_R14, 0, TCG_REG_PC, SHIFT_IMM_LSL(0));
++    lb.is_ld = is_ld;
++    lb.oi = oi;
++    lb.type = type;
++    lb.addrlo_reg = TCG_REG_R2;
++    lb.addrhi_reg = -1;
++    lb.datalo_reg = TCG_REG_R0;
++    lb.datahi_reg = type == TCG_TYPE_I64 ? TCG_REG_R1 : -1;
++    if (is_ld) {
++        tcg_out_ld_helper_args(s, &lb, &ldst_helper_param);
++        tcg_out_call_int(s, qemu_ld_helpers[opc & MO_SIZE]);
++        tcg_out_ld_helper_ret(s, &lb, false, &ldst_helper_param);
++    } else {
++        tcg_out_st_helper_args(s, &lb, &ldst_helper_param);
++        tcg_out_call_int(s, qemu_st_helpers[opc & MO_SIZE]);
++    }
++    tcg_out_dat_imm(s, COND_AL, ARITH_ADD, TCG_REG_CALL_STACK, TCG_REG_CALL_STACK, 16);
++    if (is_ld) {
++        tcg_out_ld32_12(s, COND_AL, TCG_REG_R2, TCG_REG_CALL_STACK, 8);	/* the address */
++        tcg_out_dat_imm(s, COND_AL, ARITH_ADD, TCG_REG_CALL_STACK, TCG_REG_CALL_STACK, 16);
++    } else {
++        tcg_out_ldstm(s, COND_AL, INSN_LDMIA, TCG_REG_CALL_STACK, 0xf);
++    }
++}
++
+ static void tcg_out_qemu_ld(TCGContext *s, TCGReg datalo, TCGReg datahi,
+                             TCGReg addrlo, TCGReg addrhi,
+                             MemOpIdx oi, TCGType data_type)
+@@ -1637,6 +1860,17 @@
+     TCGLabelQemuLdst *ldst;
+     HostAddress h;
+ 
++    if (nano_thunk_ok(s)) {	/* (32-bit guest addresses: addrhi is not used) */
++        const tcg_insn_unit *fn = nano_thunk_get(s, oi, true, data_type);
++
++        tcg_debug_assert(datalo == TCG_REG_R0 && addrlo == TCG_REG_R2);
++        if (fn) {
++            tcg_out_call_int(s, fn);
++        } else {
++            nano_thunk_direct(s, oi, true, data_type);
++        }
++        return;
++    }
+     ldst = prepare_host_addr(s, &h, addrlo, addrhi, oi, true);
+     if (ldst) {
+         ldst->type = data_type;
+@@ -1723,6 +1957,17 @@
+     TCGLabelQemuLdst *ldst;
+     HostAddress h;
+ 
++    if (nano_thunk_ok(s)) {	/* (32-bit guest addresses: addrhi is not used) */
++        const tcg_insn_unit *fn = nano_thunk_get(s, oi, false, data_type);
++
++        tcg_debug_assert(datalo == TCG_REG_R0 && addrlo == TCG_REG_R2);
++        if (fn) {
++            tcg_out_call_int(s, fn);
++        } else {
++            nano_thunk_direct(s, oi, false, data_type);
++        }
++        return;
++    }
+     ldst = prepare_host_addr(s, &h, addrlo, addrhi, oi, false);
+     if (ldst) {
+         ldst->type = data_type;
+@@ -2195,19 +2440,19 @@
+         return C_O1_I4(r, r, r, rI, rI);
+ 
+     case INDEX_op_qemu_ld_a32_i32:
+-        return C_O1_I1(r, q);
++        return tcg_use_softmmu ? C_O1_I1(a, c) : C_O1_I1(r, q);
+     case INDEX_op_qemu_ld_a64_i32:
+         return C_O1_I2(r, q, q);
+     case INDEX_op_qemu_ld_a32_i64:
+-        return C_O2_I1(e, p, q);
++        return tcg_use_softmmu ? C_O2_I1(a, b, c) : C_O2_I1(e, p, q);
+     case INDEX_op_qemu_ld_a64_i64:
+         return C_O2_I2(e, p, q, q);
+     case INDEX_op_qemu_st_a32_i32:
+-        return C_O0_I2(q, q);
++        return tcg_use_softmmu ? C_O0_I2(a, c) : C_O0_I2(q, q);
+     case INDEX_op_qemu_st_a64_i32:
+         return C_O0_I3(q, q, q);
+     case INDEX_op_qemu_st_a32_i64:
+-        return C_O0_I3(Q, p, q);
++        return tcg_use_softmmu ? C_O0_I3(a, b, c) : C_O0_I3(Q, p, q);
+     case INDEX_op_qemu_st_a64_i64:
+         return C_O0_I4(Q, p, q, q);
+ 
+@@ -2988,6 +3233,14 @@
+     tcg_code_gen_epilogue = tcg_splitwx_to_rx(s->code_ptr);
+     tcg_out_movi(s, TCG_TYPE_PTR, TCG_REG_R0, 0);
+     tcg_out_epilogue(s);
++
++    /* the iPod nano: room for the memory access routines (nano_thunk_get),
++     * before the first region: no flush resets it */
++    if (tcg_use_softmmu) {
++        nano_thunk_ptr = s->code_ptr;
++        s->code_ptr += NANO_THUNK_BYTES / sizeof(tcg_insn_unit);
++        nano_thunk_end = s->code_ptr;
++    }
+ }
+ 
+ static void tcg_out_epilogue(TCGContext *s)
+--- a/tcg/arm/tcg-target-con-set.h
++++ b/tcg/arm/tcg-target-con-set.h
+@@ -10,6 +10,10 @@
+  * tcg-target-con-str.h; the constraint combination is inclusive or.
+  */
+ C_O0_I1(r)
++C_O0_I2(a, c)
++C_O0_I3(a, b, c)
++C_O1_I1(a, c)
++C_O2_I1(a, b, c)
+ C_O0_I2(r, r)
+ C_O0_I2(r, rIN)
+ C_O0_I2(q, q)
+--- a/tcg/arm/tcg-target-con-str.h
++++ b/tcg/arm/tcg-target-con-str.h
+@@ -10,6 +10,9 @@
+  */
+ REGS('e', ALL_GENERAL_REGS & 0x5555) /* even regs */
+ REGS('r', ALL_GENERAL_REGS)
++REGS('a', 1u << TCG_REG_R0)	/* the iPod nano: memory access routines' operands */
++REGS('b', 1u << TCG_REG_R1)
++REGS('c', 1u << TCG_REG_R2)
+ REGS('q', ALL_QLDST_REGS)
+ REGS('Q', ALL_QLDST_REGS & 0x5555)   /* even qldst */
+ REGS('w', ALL_VECTOR_REGS)
+--- a/hw/display/vga.c
++++ b/hw/display/vga.c
+@@ -2254,6 +2254,14 @@
+     vmstate_register_ram(&s->vram, s->global_vmstate ? NULL : DEVICE(obj));
+     xen_register_framebuffer(&s->vram);
+     s->vram_ptr = memory_region_get_ram_ptr(&s->vram);
++    {
++        /* nano (the iPod): the TLB lists its slots that write here, so the
++         * refresh's dirty reset looks at those only (accel/tcg/cputlb.c) */
++        extern void nano_tlb_watch(void *host, size_t size) __attribute__((weak));
++        if (nano_tlb_watch) {
++            nano_tlb_watch(s->vram_ptr, s->vram_size);
++        }
++    }
+     s->get_bpp = vga_get_bpp;
+     s->get_params = vga_get_params;
+     s->get_resolution = vga_get_resolution;

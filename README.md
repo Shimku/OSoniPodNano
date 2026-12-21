@@ -1,13 +1,13 @@
 # OSoniPodNano
 
-**Android, Firefox OS, Sailfish OS, webOS, postmarketOS (Nura), TempleOS, Linux and a chatbot on the iPod nano 7th generation.**
+**Android, Firefox OS, Sailfish OS, webOS, postmarketOS (Nura), TempleOS, Mac OS X, Linux and a chatbot on the iPod nano 7th generation.**
 
-![Android 1.6-5.0, webOS, Sailfish OS, PebbleOS, Firefox OS, Nura (postmarketOS) and TempleOS on the iPod nano 7G](docs/banners/operating-systems.png)
+![Android 1.6-5.0, webOS, Sailfish OS, PebbleOS, Firefox OS, Nura (postmarketOS), TempleOS and Mac OS X on the iPod nano 7G](docs/banners/operating-systems.png)
 
 World's smallest Android device? It weighs 31 grams and has 64 MB of RAM
 and a 240 x 432 screen. OSoniPodNano turns it into a tiny computer: seven versions of Android,
 from 1.6 Donut to 5.0 Lollipop, Mozilla's Firefox OS, Jolla's Sailfish OS, Palm's webOS,
-postmarketOS (Nura), TempleOS and a Linux shell. How elegant! Hold Home for 2 seconds and
+postmarketOS (Nura), TempleOS, Mac OS X 10.1 and a Linux shell. How elegant! Hold Home for 2 seconds and
 you're back to your music on the usual iPod OS.
 
 Contributions are welcome! See [Contributing](#contributing) and join the
@@ -38,8 +38,10 @@ Pick what you want. You don't have to install all of it.
 - **Linux**: a shell with an on-screen keyboard.
 - **TempleOS** 5.03, Terry A. Davis's own operating system, in a PC that QEMU emulates on the
   iPod, with 14 of Terry's games ready to start.
+- **Mac OS X** 10.1, Apple's own, with its Finder, Dock, menus and System Preferences, in a
+  PowerPC Mac that QEMU emulates on the iPod, saved at its desktop so it's there in seconds.
 
-You can install just Android, just Chat or all eight tiles, and for Android you pick the
+You can install just Android, just Chat or all nine tiles, and for Android you pick the
 versions too. It all lives next to your music, and next to
 [iOSOniPodNano](https://github.com/nfzerox/iOSOniPodNano) if you want iOS too.
 
@@ -63,6 +65,7 @@ Timed on my iPod nano 7G (CPU at 684 MHz), from the tap on its tile:
 | postmarketOS (Nura) | about 40 s | its console and keyboard work fine |
 | Chat | a few seconds | 2 to 3 tokens a second |
 | TempleOS | 30 to 40 s | 5 to 8 frames a second, typing is fine, games are too slow |
+| Mac OS X | under 30 s, then a few minutes getting ready | @MACUSE@ |
 
 The nano's GPU (a PowerVR MBX Lite) now has its own Linux driver, and you switch it on with one
 command. Android 4.x and 5.0 use it to put their screens together, Sailfish draws everything with
@@ -221,6 +224,39 @@ On my iPod TempleOS draws 5 to 8 frames a second and typing is fine. Its games a
 at 2 frames a second at best and under 1 for the 3D ones, since every frame is TempleOS's own
 drawing code translated from x86 for the iPod's ARM CPU.
 
+## Mac OS X
+
+![Mac OS X 10.1 on the iPod nano](docs/banners/macosx.png)
+
+<p>
+  <img src="docs/screens/macosx-applications-and-about.png" width="400" alt="Mac OS X's Applications window and About This Mac">
+  <img src="docs/screens/macosx-apple-menu.png" width="400" alt="The Apple menu">
+  <img src="docs/screens/macosx-system-preferences.png" width="400" alt="System Preferences">
+  <img src="docs/screens/macosx-desktop-pane.png" width="400" alt="System Preferences' Desktop pane with its pictures">
+  <img src="docs/screens/macosx-keyboard.png" width="400" alt="The on-screen keyboard over the Desktop pane">
+  <img src="docs/screens/macosx-right-click-menu.png" width="400" alt="The desktop's right-click menu">
+</p>
+
+Mac OS X 10.1 (Puma) runs in a PowerPC Mac (a G4) that QEMU emulates on the iPod's CPU. There's no
+Linux under it: its tile starts nanokern, a small kernel of our own that runs QEMU, reads the Mac's
+128 MB of RAM from a file on the iPod only as the Mac touches it, and compresses what doesn't fit
+in the nano's 64 MB. The Mac is saved at its desktop, so it's there in seconds instead of booting,
+and every start is the same fresh Mac.
+
+None of Apple's files are in this repo or the kit. The kit makes Mac OS X on your computer from the
+Internet Archive's copy of a Mac's disk with 10.1 installed: it builds QEMU for your computer,
+starts the Mac, sets it up the way a person would at its keyboard and mouse (the pointer, the
+start-up services the iPod has no use for, no screen saver, System Preferences open and hidden)
+and saves it running.
+
+- The screen is a trackpad: slide to move the pointer, tap to click, two taps to double-click.
+  Hold still until the ring turns blue to hold the button down (drag a window) or, letting go,
+  for the right-click menu.
+- The Mac's clock runs six times slower than real time, so the iPod has time for you between its
+  timers.
+- Menus and windows that have been opened once open quickly. An app opened for the first time
+  takes minutes, while QEMU translates its PowerPC code for the iPod's ARM CPU.
+
 ## Buttons
 
 - **Android:** Play is Menu, Sleep/Wake is Back, Home is Home, and the volume buttons set the
@@ -236,6 +272,8 @@ drawing code translated from x86 for the iPod's ARM CPU.
 - **TempleOS:** hold the iPod on its side. Touch is the mouse, like a laptop's trackpad, and a PC
   keyboard sits on the screen. Home or Power hides and shows the keyboard, the volume buttons
   zoom, and Play is Enter.
+- **Mac OS X:** hold the iPod on its side. Touch is the trackpad, Home or Power shows and hides the
+  keyboard, Volume + and - zoom, and holding Volume - shows the iPod's load.
 - **Everywhere:** hold Home for 2 seconds to go back to the iPod.
 
 ## The time
@@ -250,11 +288,12 @@ a different one.
   [NanoApps' own steps](https://github.com/nfzerox/NanoApps#download-and-install-nanoapps) or
   with [nano7kit](https://github.com/Shimku/nano7kit). I tested on one Mid-2015 model that also
   has iOSOniPodNano. Its disk can be Windows-formatted (FAT32) or Mac-formatted (HFS+); I've
-  tested HFS+ only in the emulator.
-- **A Mac or Linux:** the kit builds the Android, Firefox OS, Sailfish, webOS and postmarketOS
-  images on your computer from Google's, Mozilla's, Jolla's, Palm's and postmarketOS's own
-  downloads, and checks each one against a known SHA-256. None of their files are in this repo or
-  the kit. TempleOS is public domain, so its image comes in the kit. On Linux you need `python3` and `curl`, plus a
+  tested HFS+ only in the emulator. Mac OS X needs FAT32 for now.
+- **A Mac or Linux:** the kit builds the Android, Firefox OS, Sailfish, webOS, postmarketOS and
+  Mac OS X images on your computer from Google's, Mozilla's, Jolla's, Palm's and postmarketOS's own
+  downloads and the Internet Archive's copy of Mac OS X 10.1, and checks each one against a known
+  SHA-256. None of their files are in this repo or the kit. Mac OS X also builds QEMU for your
+  computer, so it needs glib, pixman, ninja and pkg-config (on a Mac, from Homebrew). TempleOS is public domain, so its image comes in the kit. On Linux you need `python3` and `curl`, plus a
   C compiler, `make` and zlib's headers for the image tools. I tested the Linux install on Ubuntu
   22.04 and 24.04 (x64 and arm64) with a FAT32 disk standing in for the iPod, and the images came
   out identical to the Mac ones. Actual process has not been done on Linux end-to-end, but it should work. NanoApps
@@ -267,7 +306,7 @@ a different one.
 
 ## Install
 
-Download `OSoniPodNano-1.2.tar` from [Releases](https://github.com/Shimku/OSoniPodNano/releases)
+Download `OSoniPodNano-1.3.tar` from [Releases](https://github.com/Shimku/OSoniPodNano/releases)
 and follow `START-HERE.txt` inside. It's all Terminal commands. Each part has its own copy
 script with `--check` and `--undo`, so you can install only the parts you want and take any of
 them off again. To pick tiles, run `copy-os-tiles.sh --only android,chat`.
@@ -288,6 +327,7 @@ them off again. To pick tiles, run `copy-os-tiles.sh --only android,chat`.
 - TempleOS's games are too slow to really play, and God's Bible passage (Shift F7) takes minutes.
 - Firefox OS's Clock app doesn't open.
 - postmarketOS is its console only, with no graphical desktop.
+- Mac OS X has no sound, no network and no saving, and an app takes minutes to open the first time.
 - The screen stays on while Android runs.
 - Saving is for Android 1.6 to 4.4 only. Sailfish, webOS and Android 5.0 start fresh each time.
 
@@ -303,6 +343,8 @@ on a Mac (see [BUILDING.md](BUILDING.md)). Good places to start:
 - Bluetooth headphones and keyboards
 - Building the images on Windows
 - TempleOS's speed (QEMU's x86 translation on the iPod's CPU)
+- Mac OS X's speed: a PowerPC to ARM translator that uses the iPod's own MMU instead of QEMU's
+  software one
 
 Open an issue or a pull request, or come and talk in the
 [iOS and NanoApps Discord](https://discord.gg/Er3KJwaCMg).
@@ -336,6 +378,9 @@ OSoniPodNano is built on the work of these people and projects:
 - The Android Open Source Project, Jolla and the Sailfish OS and Mer projects, Palm and HP for
   webOS (and the Internet Archive for keeping its Doctor), Linux, BusyBox, musl, Mesa and Qt.
 - Terry A. Davis for TempleOS (public domain), and [QEMU](https://www.qemu.org), whose PC runs it.
+- Apple for Mac OS X, the Internet Archive for keeping a copy of it, and QEMU's PowerPC Mac with
+  [OpenBIOS](https://github.com/openbios/openbios) and
+  [QemuMacDrivers](https://github.com/ozbenh/QemuMacDrivers).
 - Mozilla for Firefox OS (Gecko and Gaia), and the [postmarketOS](https://postmarketos.org) and
   [Alpine Linux](https://alpinelinux.org) projects, including buffyboard.
 - The authors of Frozen Bubble, OpenSudoku and Blockinger, via

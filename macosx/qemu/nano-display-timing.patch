@@ -1,0 +1,97 @@
+--- a/ui/nano.c
++++ b/ui/nano.c
+@@ -41,8 +41,22 @@
+ }
+ 
+ /* ---- nano-ui's requests to the guest ---- */
++/* how long the guest took to answer a key (test builds): its first screen
++ * change of 2000 pixels or more after a key went down, in the kernel log */
++static int64_t answer_key_ms, trace_key_ms, settle_key_ms, settle_last_ms;
++static uint64_t settle_px;
++static uint64_t answer_px, trace_px;
++static int trace_s;
++
+ static void op_key(void *o, int nk, int down)
+ {
++    if (down) {
++        answer_key_ms = trace_key_ms = settle_key_ms = qemu_clock_get_ms(QEMU_CLOCK_REALTIME);
++        settle_last_ms = 0;
++        settle_px = 0;
++        answer_px = trace_px = 0;
++        trace_s = 0;
++    }
+     qemu_input_event_send_key_qcode(NULL, qcodes[nk], down);
+ }
+ 
+@@ -75,8 +89,43 @@
+ static const struct nui_ops ops = { op_key, op_rel, op_btn, op_sync, op_log };
+ 
+ /* ---- the display ---- */
++static void op_log(void *o, const char *what);
++
+ static void nano_update(DisplayChangeListener *dcl, int x, int y, int w, int h)
+ {
++    if (settle_key_ms) {
++        settle_last_ms = qemu_clock_get_ms(QEMU_CLOCK_REALTIME);
++        settle_px += (uint64_t)w * h;
++    }
++    /* for 60 s after a key: how much of the screen changed each second */
++    if (trace_key_ms) {
++        int64_t now = qemu_clock_get_ms(QEMU_CLOCK_REALTIME), s = (now - trace_key_ms) / 1000;
++
++        if (s >= 60) {
++            trace_key_ms = 0;
++        } else {
++            if (s != trace_s && trace_px) {
++                char b[64];
++
++                snprintf(b, sizeof(b), "after the key, second %d: %" PRIu64 " pixels changed", trace_s, trace_px);
++                op_log(NULL, b);
++                trace_px = 0;
++            }
++            trace_s = s;
++            trace_px += (uint64_t)w * h;
++        }
++    }
++    if (answer_key_ms) {
++        answer_px += (uint64_t)w * h;
++        if (answer_px >= 2000) {
++            char b[80];
++
++            snprintf(b, sizeof(b), "answer %" PRId64 " ms after the key (%dx%d at %d,%d)",
++                     qemu_clock_get_ms(QEMU_CLOCK_REALTIME) - answer_key_ms, w, h, x, y);
++            op_log(NULL, b);
++            answer_key_ms = 0;
++        }
++    }
+     nui_source_update(x, y, w, h, now_ms());
+ }
+ 
+@@ -113,8 +162,27 @@
+     }
+ }
+ 
++/* after a key: the screen still for 3 s means the guest finished answering */
++static void settle_check(void)
++{
++    int64_t now = qemu_clock_get_ms(QEMU_CLOCK_REALTIME);
++
++    if (settle_key_ms && settle_last_ms && now - settle_last_ms >= 3000) {
++        char b[96];
++
++        snprintf(b, sizeof(b), "settled %" PRId64 " ms after the key (%" PRIu64 " pixels changed)",
++                 settle_last_ms - settle_key_ms, settle_px);
++        op_log(NULL, b);
++        settle_key_ms = 0;
++    } else if (settle_key_ms && !settle_last_ms && now - settle_key_ms >= 120000) {
++        op_log(NULL, "settled: nothing changed in 120 s after the key");
++        settle_key_ms = 0;
++    }
++}
++
+ static void nano_refresh(DisplayChangeListener *dcl)
+ {
++    settle_check();
+     int r0, r1;
+ 
+     if (!running) {

@@ -14,8 +14,9 @@ README.txt (the steps for a person), a copy script with `--check` and
 | firefoxos | `make-firefoxos-kit.sh` | `copy-firefoxos.sh` | the Firefox OS image, made on your computer from Mozilla's archive and the Android 4.0 image |
 | pmos | `make-pmos-kit.sh` | `copy-pmos.sh` | the postmarketOS tile and image, made on your computer from postmarketOS's and Alpine's packages |
 | templeos | `make-templeos-kit.sh` | `copy-templeos.sh` | the TempleOS tile and image: QEMU, its PC saved at TempleOS's command line, and TempleOS's CD |
+| macosx | `make-macosx-kit.sh` | `copy-macosx.sh` | the Mac OS X tile, nanokern (`iOS/macosx.bin`) and QEMU's PowerPC Mac, with Mac OS X 10.1 made and saved on your computer from the Internet Archive's copy |
 
-`make-release.sh` puts the eight together with `RELEASE-START-HERE.txt` as
+`make-release.sh` puts the nine together with `RELEASE-START-HERE.txt` as
 the download. `eject-ipod.sh` ejects the iPod on a Mac or Linux, and
 `android-gpu.sh` and `sfos-gpu.sh` switch the GPU on for Android and
 Sailfish. `make-nano7-kits.sh` and `START-HERE.txt` bundle kits for a test

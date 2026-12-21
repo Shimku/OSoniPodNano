@@ -2,7 +2,7 @@
 ==================
 
 Android 1.6 to 5.0, Firefox OS, Sailfish OS, webOS, postmarketOS,
-TempleOS, a chatbot and Linux for the iPod nano 7G. https://github.com/Shimku/OSoniPodNano
+TempleOS, Mac OS X, a chatbot and Linux for the iPod nano 7G. https://github.com/Shimku/OSoniPodNano
 
 You need an iPod nano 7G with NanoApps (by NanoApps' own steps or with
 nano7kit) and a Mac or a Linux computer. Use at your own risk: read the
@@ -38,6 +38,10 @@ first: run conda deactivate, then the script again.
        another of Jolla's ambiences than Origami)
      @WEBOS@/README.txt, step 1
      @PMOS@/README.txt, step 1
+     @MACOSX@/README.txt, step 1 (Mac OS X 10.1 from the Internet
+       Archive's copy; it builds QEMU for your computer first, so it also
+       needs glib, pixman, ninja and pkg-config: on a Mac, brew install glib
+       pixman ninja pkg-config)
    TempleOS needs no step here: its image is in @TEMPLE@ (TempleOS is
    public domain).
 
@@ -50,6 +54,7 @@ first: run conda deactivate, then the script again.
      @FIREFOX@/README.txt, step 2
      @PMOS@/README.txt, step 2
      @TEMPLE@/README.txt, "COPY"
+     @MACOSX@/README.txt, step 2
    With nano7kit, back up first (./start nabase backup). Without it, the
    copy scripts go on: every file they replace is saved first.
    The tiles' copy also writes iOS/timezone (your computer's time zone, for
@@ -63,8 +68,8 @@ first: run conda deactivate, then the script again.
 
 5. Eject the iPod: sh @TILES@/eject-ipod.sh (or Finder, or your file
    manager). Its Home Screen has Android, Firefox OS, Sailfish, webOS,
-   postmarketOS, TempleOS, Chat and Linux tiles (the ones you copied). Hold Home for 2 seconds to get back to the iPod.
+   postmarketOS, TempleOS, Mac OS X, Chat and Linux tiles (the ones you copied). Hold Home for 2 seconds to get back to the iPod.
 
 To take it all off: each folder's copy script with --undo, newest first
-(@TEMPLE@, @PMOS@, @FIREFOX@, @SAVE@, @WEBOS@, @SFOS@, @ANDROID@, then
+(@MACOSX@, @TEMPLE@, @PMOS@, @FIREFOX@, @SAVE@, @WEBOS@, @SFOS@, @ANDROID@, then
 @TILES@).
