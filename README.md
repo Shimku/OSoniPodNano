@@ -28,6 +28,8 @@ Pick what you want. You don't have to install all of it.
   gestures, lock screen, Settings and Calculator.
 - **webOS** 1.4.5 from the Palm Pixi, built from Palm's own webOS Doctor, with its cards,
   launcher, Phone, Clock and Calculator.
+- **Mac OS X** 10.1, Apple's own, with its Finder, Dock, menus and System Preferences, in a
+  PowerPC Mac that QEMU emulates on the iPod, saved at its desktop so it's there in seconds.
 - **PebbleOS**, the real watch system, runs as an app on the iPod's own system, so it comes
   from [nano7kit](https://github.com/Shimku/nano7kit).
 - **Firefox OS** 1.0, Mozilla's phone system from 2013, built from Mozilla's own archive, with
@@ -38,8 +40,6 @@ Pick what you want. You don't have to install all of it.
 - **Linux**: a shell with an on-screen keyboard.
 - **TempleOS** 5.03, Terry A. Davis's own operating system, in a PC that QEMU emulates on the
   iPod, with 14 of Terry's games ready to start.
-- **Mac OS X** 10.1, Apple's own, with its Finder, Dock, menus and System Preferences, in a
-  PowerPC Mac that QEMU emulates on the iPod, saved at its desktop so it's there in seconds.
 
 You can install just Android, just Chat or all nine tiles, and for Android you pick the
 versions too. It all lives next to your music, and next to
@@ -60,12 +60,12 @@ Timed on my iPod nano 7G (CPU at 684 MHz), from the tap on its tile:
 | Android 5.0 | about 10 min | slow: a minute or so to open an app |
 | Sailfish OS | about 1 min 30 s | responsive, apps open quickly |
 | webOS | about 5 min 30 s | fairly snappy, apps open in seconds |
+| Mac OS X | about 30 s, then a few minutes getting ready | slow: about 30 s to open a window |
 | PebbleOS | 5 to 10 s | the touch keys work |
 | Firefox OS | about 1 min 30 s | snappy |
 | postmarketOS (Nura) | about 40 s | its console and keyboard work fine |
 | Chat | a few seconds | 2 to 3 tokens a second |
 | TempleOS | 30 to 40 s | 5 to 8 frames a second, typing is fine, games are too slow |
-| Mac OS X | about 30 s, then a few minutes getting ready | slow: about 30 s to open a window |
 
 The nano's GPU (a PowerVR MBX Lite) now has its own Linux driver, and you switch it on with one
 command. Android 4.x and 5.0 use it to put their screens together, Sailfish draws everything with
@@ -138,6 +138,39 @@ webOS 1.4.5 is what the Palm Pixi Plus ran, and the kit builds it on your comput
 webOS Doctor (the Internet Archive still has it). You get the cards, the launcher, Phone, Clock,
 Calculator and Help. Apps that need a network or webOS's Java services are left out, since the
 nano has no network and the Java services don't fit in 64 MB.
+
+## Mac OS X
+
+![Mac OS X 10.1 on the iPod nano](docs/banners/macosx.png)
+
+<p>
+  <img src="docs/screens/macosx-applications-and-about.png" width="400" alt="Mac OS X's Applications window and About This Mac">
+  <img src="docs/screens/macosx-apple-menu.png" width="400" alt="The Apple menu">
+  <img src="docs/screens/macosx-system-preferences.png" width="400" alt="System Preferences">
+  <img src="docs/screens/macosx-desktop-pane.png" width="400" alt="System Preferences' Desktop pane with its pictures">
+  <img src="docs/screens/macosx-keyboard.png" width="400" alt="The on-screen keyboard over the Desktop pane">
+  <img src="docs/screens/macosx-right-click-menu.png" width="400" alt="The desktop's right-click menu">
+</p>
+
+Mac OS X 10.1 (Puma) runs in a PowerPC Mac (a G4) that QEMU emulates on the iPod's CPU. There's no
+Linux under it: its tile starts nanokern, a small kernel of our own that runs QEMU, reads the Mac's
+128 MB of RAM from a file on the iPod only as the Mac touches it, and compresses what doesn't fit
+in the nano's 64 MB. The Mac is saved at its desktop, so it's there in seconds instead of booting,
+and every start is the same fresh Mac.
+
+None of Apple's files are in this repo or the kit. The kit makes Mac OS X on your computer from the
+Internet Archive's copy of a Mac's disk with 10.1 installed: it builds QEMU for your computer,
+starts the Mac, sets it up the way a person would at its keyboard and mouse (the pointer, the
+start-up services the iPod has no use for, no screen saver, System Preferences open and hidden)
+and saves it running.
+
+- The screen is a trackpad: slide to move the pointer, tap to click, two taps to double-click.
+  Hold still until the ring turns blue to hold the button down (drag a window) or, letting go,
+  for the right-click menu.
+- The Mac's clock runs six times slower than real time, so the iPod has time for you between its
+  timers.
+- Menus and windows that have been opened once open quickly. An app opened for the first time
+  takes minutes, while QEMU translates its PowerPC code for the iPod's ARM CPU.
 
 ## PebbleOS
 
@@ -224,39 +257,6 @@ On my iPod TempleOS draws 5 to 8 frames a second and typing is fine. Its games a
 at 2 frames a second at best and under 1 for the 3D ones, since every frame is TempleOS's own
 drawing code translated from x86 for the iPod's ARM CPU.
 
-## Mac OS X
-
-![Mac OS X 10.1 on the iPod nano](docs/banners/macosx.png)
-
-<p>
-  <img src="docs/screens/macosx-applications-and-about.png" width="400" alt="Mac OS X's Applications window and About This Mac">
-  <img src="docs/screens/macosx-apple-menu.png" width="400" alt="The Apple menu">
-  <img src="docs/screens/macosx-system-preferences.png" width="400" alt="System Preferences">
-  <img src="docs/screens/macosx-desktop-pane.png" width="400" alt="System Preferences' Desktop pane with its pictures">
-  <img src="docs/screens/macosx-keyboard.png" width="400" alt="The on-screen keyboard over the Desktop pane">
-  <img src="docs/screens/macosx-right-click-menu.png" width="400" alt="The desktop's right-click menu">
-</p>
-
-Mac OS X 10.1 (Puma) runs in a PowerPC Mac (a G4) that QEMU emulates on the iPod's CPU. There's no
-Linux under it: its tile starts nanokern, a small kernel of our own that runs QEMU, reads the Mac's
-128 MB of RAM from a file on the iPod only as the Mac touches it, and compresses what doesn't fit
-in the nano's 64 MB. The Mac is saved at its desktop, so it's there in seconds instead of booting,
-and every start is the same fresh Mac.
-
-None of Apple's files are in this repo or the kit. The kit makes Mac OS X on your computer from the
-Internet Archive's copy of a Mac's disk with 10.1 installed: it builds QEMU for your computer,
-starts the Mac, sets it up the way a person would at its keyboard and mouse (the pointer, the
-start-up services the iPod has no use for, no screen saver, System Preferences open and hidden)
-and saves it running.
-
-- The screen is a trackpad: slide to move the pointer, tap to click, two taps to double-click.
-  Hold still until the ring turns blue to hold the button down (drag a window) or, letting go,
-  for the right-click menu.
-- The Mac's clock runs six times slower than real time, so the iPod has time for you between its
-  timers.
-- Menus and windows that have been opened once open quickly. An app opened for the first time
-  takes minutes, while QEMU translates its PowerPC code for the iPod's ARM CPU.
-
 ## Buttons
 
 - **Android:** Play is Menu, Sleep/Wake is Back, Home is Home, and the volume buttons set the
@@ -265,6 +265,8 @@ and saves it running.
   locks it, and Home takes you to the home screen.
 - **webOS:** Home opens the card view, Play/Pause is Back, and Power turns the screen off. Drag
   the lock up to unlock.
+- **Mac OS X:** hold the iPod on its side. Touch is the trackpad, Home or Power shows and hides the
+  keyboard, Volume + and - zoom, and holding Volume - shows the iPod's load.
 - **Firefox OS:** Home is Home, Power locks the screen (hold it for the power menu), Play plays or
   pauses Music, and the volume buttons set the volume.
 - **postmarketOS (Nura):** hold the iPod on its side. Play is Enter, and the volume buttons page up and
@@ -272,8 +274,6 @@ and saves it running.
 - **TempleOS:** hold the iPod on its side. Touch is the mouse, like a laptop's trackpad, and a PC
   keyboard sits on the screen. Home or Power hides and shows the keyboard, the volume buttons
   zoom, and Play is Enter.
-- **Mac OS X:** hold the iPod on its side. Touch is the trackpad, Home or Power shows and hides the
-  keyboard, Volume + and - zoom, and holding Volume - shows the iPod's load.
 - **Everywhere:** hold Home for 2 seconds to go back to the iPod.
 
 ## The time
