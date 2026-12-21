@@ -65,7 +65,7 @@ Timed on my iPod nano 7G (CPU at 684 MHz), from the tap on its tile:
 | postmarketOS (Nura) | about 40 s | its console and keyboard work fine |
 | Chat | a few seconds | 2 to 3 tokens a second |
 | TempleOS | 30 to 40 s | 5 to 8 frames a second, typing is fine, games are too slow |
-| Mac OS X | under 30 s, then a few minutes getting ready | @MACUSE@ |
+| Mac OS X | about 30 s, then a few minutes getting ready | slow: about 30 s to open a window |
 
 The nano's GPU (a PowerVR MBX Lite) now has its own Linux driver, and you switch it on with one
 command. Android 4.x and 5.0 use it to put their screens together, Sailfish draws everything with
